@@ -447,6 +447,22 @@ CI1302 and the full `SerialLearning` example on CI1303 and CI1306. Every build
 completed SDK compilation, Arduino compilation, final link, dual-core merge,
 firmware `compose`, and strict `inspect` without compiler diagnostics.
 
+The `BasicLearning` measurements in these historical records refer to its
+original minimal sketch. The current interactive example includes ASR, audio
+and voice controls and targets CI1303/CI1306, not CI1302.
+
+On 2026-09-11, the voice-only `BasicLearning` project passed the standard
+`citool-cli generate` macro/comment pipeline and CI1306 CWSL build with
+single microphone and external clock. The host image uses 163,141 bytes of
+program storage and 131,216 bytes of static RAM; the merged user-code partition
+is 239,104 bytes and the complete firmware is 2,210,609 bytes. COM30 flashing
+passed firmware CRC verification and boot reported
+`[BOOT] voice-only ready=1 commands=0 wake-templates=0`.
+Host tests compile the actual sketch and exercise voice-triggered asynchronous
+learning/replacement/deletion, audio ordering, and rejection recovery.
+Microphone learning, recognition and template persistence still require spoken
+hardware tests; boot readiness and simulated events do not establish those.
+
 The first macOS runtime image exposed a post-build defect that compile and
 outer-firmware inspection could not detect: the no-Wine fallback concatenated
 the Host and BNPU payloads but omitted the vendor's 32-byte two-file directory.

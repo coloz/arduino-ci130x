@@ -30,10 +30,14 @@ start callback.
 All CWSL APIs use task-only SDK services and must be called from `setup()`,
 `loop()`, or another RTOS task—not from an ISR or hardware-timer callback.
 
-`BasicLearning` is the size-constrained starting point for CI1302 CWSL builds
-on every host OS. The richer `SerialLearning` example, which also includes
-`ChipIntelliAudio`, targets CI1303 and CI1306; it exceeds CI1302's merged
-user-code/SRAM limit even with the Windows LTO toolchain.
+[`BasicLearning`](examples/BasicLearning/README.md) is a complete interactive
+example for CI1303 and CI1306: Chinese voice controls and prompts for one custom
+command and one custom wake word, replacement/deletion, and recognition testing.
+No buttons or serial terminal are needed. It waits for prompts before recording
+and never learns or deletes at startup. It is no longer the size-constrained CI1302 example.
+`SerialLearning` demonstrates the shorter prompt/callback flow. Both examples
+include `ChipIntelliAudio`; use a minimal CWSL-only sketch on CI1302 because of
+its merged user-code/SRAM limit.
 
 ```cpp
 #include <ChipIntelliCWSL.h>

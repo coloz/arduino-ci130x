@@ -342,7 +342,7 @@ Arduino IDE 的 **文件 > 示例** 菜单中包含：
 | `ChipIntelliTimer` | `HardwareTimer`、`Ticker` | 硬件中断定时和 FreeRTOS 软件定时任务 |
 | `ChipIntelliWatchdog` | `BasicWatchdog` | 配置、喂养并测试芯片级 IWDG |
 | `ChipIntelliASR` | `SimpleCommandPlayback`、`ASRResults`、`WakeCommandWindow`、`BargeIn` | 用生命周期/命令/语义回调和 `tick()` 处理事件，由 sketch 异步播放提示音，实现连续命令窗口，并测试播报中语音打断 |
-| `ChipIntelliCWSL` | `BasicLearning`、`SerialLearning` | 最小命令词学习，以及通过串口学习/删除命令词和唤醒词并观察异步事件 |
+| `ChipIntelliCWSL` | `BasicLearning`、`SerialLearning` | BasicLearning 通过语音完成命令词和唤醒词学习、替换、删除与识别；SerialLearning 提供串口示例 |
 | `ChipIntelliAudio` | `PlayVoiceId`、`PromptControl` | 播放与控制已配置提示音 |
 | `ChipIntelliIR` | `RawSendReceive`、`AirConditioner` | 原始波形/NEC 收发，以及使用官方码库控制和匹配空调 |
 
@@ -497,10 +497,10 @@ dynamic memory 包含重叠的
   `ChipIntelliAudio` 已在 CI1302、CI1303、CI1306 完成单库及合并编译、链接和完整
   固件后处理；CI1303 已通过 Timer/Ticker、Watchdog 控制、EEPROM/Preferences 跨复位
   保持、音频初始化和提示音完成回调，Watchdog 实际超时复位及其余芯片仍待验证；
-- `ChipIntelliCWSL/BasicLearning` 可在 CI1302 的 CWSL 与 CWSL+AEC profile
-  完成编译、链接与固件后处理；包含完整串口诊断和提示音的 `SerialLearning`
-  适用于 CI1303/CI1306。
-  后者即使使用 Windows LTO 工具链也会超过 CI1302 的合并 user-code/SRAM 限制。
+- `ChipIntelliCWSL/BasicLearning` 现为面向 CI1303/CI1306 的完整交互项目，
+  通过中文语音完成学习、替换、删除和唤醒测试，不需要串口工具；`SerialLearning` 展示较短的提示音流程。
+  旧版极简 `BasicLearning` 曾通过 CI1302 CWSL/CWSL+AEC 构建；当前完整示例
+  不再适用于 CI1302 的合并 user-code/SRAM 限制。
   CI1303 CWSL 已完成实体启动和模板容量查询，自学习录音、模板持久化和识别仍待
   受控说词验证；
 - `v1.0.0` Boards Manager 发布包已在隔离 Arduino CLI 环境完成安装；CI1306 的
