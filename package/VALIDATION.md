@@ -1,5 +1,32 @@
 # Boards Manager validation
 
+## v1.0.18 GPIO pinmux and interrupt regression (2026-10-27)
+
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/tests/test_gpio_pinmux.ps1`
+passed all six CI1302/CI1303/CI1306 internal-RC
+and external-crystal profiles with Nuclei GCC 9.2.0. The regression evaluates
+production pin tables and GPIO/interrupt/clock function bodies at compile time
+with recording SDK stubs. It checks GPIO and PWM mappings, external-crystal
+protection, GPIO configuration calls, LOW/ONLOW level interrupts and event
+types, other interrupt modes, and crystal-pad release after internal-RC
+selection. Removing the LOW compatibility branches from a temporary generated
+harness made the legacy-LOW assertion fail as expected.
+
+Arduino CLI 1.5.1 also compiled and linked a GPIO/PWM/interrupt sketch against
+the complete core and SDK sources for the same six profiles. Arduino and SDK
+compiler arguments were checked for the selected clock macro. Follow-up
+validation used the verified citool-cli 1.2.2 Windows archive (SHA-256
+`e6bc7b7bb1cc2557b185440ccda8688219dba8f2a236d22e5235dbabe9ac8ffe`)
+and ran `tools/postbuild.ps1` against the linked ELF from each profile.
+Dual-core image generation, complete firmware composition and `citool-cli
+inspect` passed for all six profiles. Internal-RC firmware was 1,994,785 bytes
+and external-crystal firmware was 1,990,689 bytes on each of the three chips.
+Flashing, physical startup and output waveforms were not tested.
+
+The release workflow also runs the GPIO regression with Ubuntu PowerShell
+and host g++ before packaging, then validates shared tool archives and writes
+the release index from the actual platform archive size and SHA-256.
+
 ## v1.0.17 IR resource preparation regression (2026-09-08)
 
 `python -B tools/tests/test_prepare_ir_database.py` passed all 48 tests on

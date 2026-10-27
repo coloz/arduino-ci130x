@@ -9,7 +9,7 @@ on:
       release_tag:
         description: Existing release tag to update
         required: true
-        default: v1.0.17
+        default: v1.0.18
 
 permissions:
   contents: write
@@ -68,6 +68,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          pwsh -NoProfile -File tools/tests/test_gpio_pinmux.ps1 -Cxx g++
           python3 tools/tests/test_hardware_serial_rx.py
           python3 -B tools/tests/test_prepare_ir_database.py
           python3 -B tools/tests/test_user_file_overlays.py
@@ -320,28 +321,27 @@ jobs:
           cat > release-notes.md <<'EOF'
           ## 主要更新
 
-          - 主草图声明 `#define CHIPINTELLI_IR_DATABASE 1` 后，编译前自动准备官方空调码库 `[50000]ir_data_2024_08_16.bin`；Raw/NEC 无需开启。
-          - aily 工程自动同步 `src/recursos/user_file_entries/` 和本轮 `.temp/sketch/recursos/user_file_entries/`，首次编译即可打包；兼容 aily-builder 不带扩展名的草图路径。
-          - 红外码库使用公共资源目录，与 CWSL 无关。打包统一合并公共目录与旧算法目录的资源，同 ID 同内容去重、不同内容报错。
-          - 增加源文件大小和 SHA-256 校验、原子复制及托管清理。删除宏或设为 `0` 后只清理自动生成且未修改的文件，保留用户资源。
-          - 更新空调示例与文档；CI1302 开启数据库宏时在编译前给出容量限制提示。
+          - 修复 CI1302/CI1303 的 PA0、PA1 GPIO 复用值，以及 PA0/PWM5、PA4/PWM2 的 PWM 复用值。
+          - 内部 RC 时钟初始化在切源后显式释放 PA0/PA1 晶振焊盘；外部晶振模式继续保留引脚保护。
+          - 通用 CI1306 在内部 RC 模式下开放 PA0 的 GPIO/中断/PWM 和 PA1 的 GPIO/中断；专用开发板的能力配置保持原有定义。
+          - 低电平中断同时接受 `LOW` 和 `ONLOW`，修正硬件触发方式及回调事件类型，兼容旧代码和已有 Blockly 项目。
+          - 增加 GPIO、引脚复用、中断模式和晶振切换顺序的编译期行为回归，发布前在 Ubuntu 上执行。
+          - 感谢用户通过 [aily-blockly-boards #140](https://github.com/ailyProject/aily-blockly-boards/issues/140) 指出问题，并提供清楚的定位依据和补丁。
           - 继续复用 `v1.0.10` 发布的 Nuclei GCC 9.2.0 三平台工具包和 `citool-cli-v1.2.2` 工具包；本 release 不重复上传编译器或 CLI 资产。
 
           ## 验证
 
-          - Windows 下 48 项 Python/PowerShell 资源准备测试及 8 项资源合并测试通过，发布工作流重新执行这些测试、EEPROM 与串口接收回归。
-          - Arduino CLI 实测 CI1306 空调首次编译、切换 CWSL 算法、移除宏后的增量编译；验证两个资源目录及最终固件中的 ID 50000、大小和 SHA-256。
-          - aily-builder 完整编译及最终固件码库校验通过；本次未进行硬件烧录测试。
-          - Arduino 平台版本、归档结构与运行时脚本由发布工作流校验。
-          - Windows x86_64、macOS Universal（Intel + Apple Silicon）和 Linux x86_64 公共工具包由发布工作流校验版本、结构和 SHA-256。
-          - Arduino 平台归档、公共工具依赖和 Boards Manager 索引由发布工作流统一校验后生成。
+          - CI1302、CI1303、CI1306 各自的内部 RC/外部晶振共六种配置，已通过编译期 GPIO 行为回归及 Arduino CLI 真实目标编译、链接。
+          - 回归检查实际生产函数的 GPIO 参数、`LOW`/`ONLOW` 触发和事件类型、其他中断模式、外部晶振引脚保护，以及切换内部 RC 后释放晶振脚的调用顺序。
+          - 校验并使用 `citool-cli@1.2.2` Windows 工具包，对六种目标配置的 ELF 执行 `tools/postbuild.ps1`，双核镜像生成、完整固件合成和 `citool-cli inspect` 均通过。内部 RC 固件为 1,994,785 字节，外部晶振固件为 1,990,689 字节。实板启动、波形和烧录仍待验证。
+          - 发布工作流重新执行 GPIO、资源准备、资源合并、EEPROM 和串口接收回归，并校验平台归档结构及运行时脚本。
+          - 发布工作流校验共享工具包的结构与 SHA-256，并按实际平台归档生成 Boards Manager 索引和校验文件。
 
           ## 使用提示
 
-          - 配合 aily Blockly `@aily-project/lib-chipintelli-ir@1.2.0`，两种空调初始化积木会自动生成启用宏，无需手动复制文件。
-          - 手写代码请在主 `.ino` 文件顶层、`#include` 之前声明单个字面量 `0` 或 `1`；头文件或编译参数中的宏不作为资源开关输入。
-          - 空调数据库需 CI1303/CI1306 或对应 4 MB 开发板；CI1302 标准布局仅支持 Raw/NEC。
-          - 本平台仍为开发预览版。该发布包不包含 WiFi、BLE 和 ESPLink 外接模块库。
+          - PA0/PA1 只有在选择内部 RC 且硬件允许使用这两个焊盘时才能作为 GPIO；使用外部晶振时继续保留给晶振。
+          - PA4 的 PWM 通道是 PWM2，`pwmMux=4` 表示第五复用功能。
+          - 本平台仍为开发预览版；本次验证不替代实体板回归。
           EOF
 
           release_assets=(
