@@ -7,12 +7,20 @@
 #define GPIO_ADC   (PIN_CAP_GPIO | PIN_CAP_INTERRUPT | PIN_CAP_ADC)
 #define GPIO_APWM  (PIN_CAP_GPIO | PIN_CAP_INTERRUPT | PIN_CAP_ADC | PIN_CAP_PWM)
 
-// Logical slots preserve the PA/PB/PC/PD port formula. PA0/PA1 are reserved
-// for the CI-D06GT01D external crystal; PD2 and PD5 are not bonded out.
+#if USE_EXTERNAL_CRYSTAL_OSC
+#define PA0_CAPS 0
+#define PA1_CAPS 0
+#else
+#define PA0_CAPS GPIO_PWM
+#define PA1_CAPS GPIO_IRQ
+#endif
+
+// Logical slots preserve the PA/PB/PC/PD port formula. PA0/PA1 become GPIO
+// only with the internal-RC clock profile; PD2 and PD5 are not bonded out.
 const PinDescription g_APinDescription[NUM_DIGITAL_PINS] = {
 // port bit pad gpioMux adc  pwm pwmMux caps
-    {0, 0,  0, 0, NONE, 5, 1, 0},            //  0 PA0 OSC_IN
-    {0, 1,  1, 0, NONE, NONE, 0, 0},         //  1 PA1 OSC_OUT
+    {0, 0,  0, 0, NONE, 5, 1, PA0_CAPS},     //  0 PA0 / XIN
+    {0, 1,  1, 0, NONE, NONE, 0, PA1_CAPS},  //  1 PA1 / XOUT
     {0, 2,  6, 0, NONE, 0, 4, GPIO_PWM},     //  2 PA2
     {0, 3,  7, 0, NONE, 1, 4, GPIO_PWM},     //  3 PA3
     {0, 4,  8, 0, NONE, 2, 4, GPIO_PWM},     //  4 PA4
@@ -47,3 +55,5 @@ const PinDescription g_APinDescription[NUM_DIGITAL_PINS] = {
 #undef GPIO_PWM
 #undef GPIO_ADC
 #undef GPIO_APWM
+#undef PA0_CAPS
+#undef PA1_CAPS

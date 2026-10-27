@@ -18,11 +18,11 @@
 // GPIO only when the internal-RC clock profile is selected.
 const PinDescription g_APinDescription[NUM_DIGITAL_PINS] = {
 // port bit pad gpioMux adc  pwm pwmMux caps
-    {0, 0,  0, 1, NONE, 5, 2, PA0_CAPS},     //  0 PA0 / XIN
-    {0, 1,  1, 1, NONE, NONE, 0, PA1_CAPS},  //  1 PA1 / XOUT
+    {0, 0,  0, 0, NONE, 5, 1, PA0_CAPS},     //  0 PA0 / XIN
+    {0, 1,  1, 0, NONE, NONE, 0, PA1_CAPS},  //  1 PA1 / XOUT
     {0, 2,  6, 0, NONE, 0, 4, GPIO_PWM},     //  2 PA2
     {0, 3,  7, 0, NONE, 1, 4, GPIO_PWM},     //  3 PA3
-    {0, 4,  8, 0, NONE, 2, 2, GPIO_PWM},     //  4 PA4 / PG_EN
+    {0, 4,  8, 0, NONE, 2, 4, GPIO_PWM},     //  4 PA4 / PG_EN
     {0, 5,  9, 0, NONE, 3, 4, GPIO_PWM},     //  5 PA5
     {0, 6, 10, 0, NONE, 4, 4, GPIO_PWM},     //  6 PA6
     {0, 7, 11, 0, NONE, NONE, 0, 0},         //  7 PA7 unbonded

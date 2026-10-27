@@ -349,6 +349,11 @@ void board_clk_source_set(void)
     dpmu_set_src_source(DPMU_SRC_USE_INNER_RC);
     #endif
     dpmu_lock_cfg_config();
+
+#if !USE_EXTERNAL_CRYSTAL_OSC
+    // The clock now uses the internal RC, so release the crystal pads for GPIO.
+    dpmu_osc_pad_for_gpio(ENABLE);
+#endif
 }
 
 

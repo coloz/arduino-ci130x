@@ -68,6 +68,7 @@ static chipintelli_gpio_edge_t edgeForHandler(const InterruptHandler &handler,
         case RISING: return CHIPINTELLI_GPIO_EDGE_RISING;
         case FALLING: return CHIPINTELLI_GPIO_EDGE_FALLING;
         case ONHIGH: return CHIPINTELLI_GPIO_LEVEL_HIGH;
+        case LOW:
         case ONLOW: return CHIPINTELLI_GPIO_LEVEL_LOW;
         case CHANGE:
         default:
@@ -243,6 +244,7 @@ static void attachInterruptArgInternal(uint8_t pin, voidFuncPtrArg callback,
     switch (mode) {
         case RISING: trigger = up_edges_trigger; break;
         case FALLING: trigger = down_edges_trigger; break;
+        case LOW: // Arduino sketches and older Blockly projects use LOW.
         case ONLOW: trigger = low_level_trigger; break;
         case ONHIGH: trigger = high_level_trigger; break;
         case CHANGE:
