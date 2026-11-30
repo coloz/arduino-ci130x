@@ -267,6 +267,8 @@ function Copy-PlatformTree {
     New-Item -ItemType Directory -Path $toolsTarget | Out-Null
     foreach ($name in @(
         'sdk',
+        'capacity_diagnostics.ps1',
+        'link.ps1',
         'compile_sdk_sources.py',
         'compile_sdk_sources.ps1',
         'merge_user_file_entries.py',

@@ -42,6 +42,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'capacity_diagnostics.ps1')
 
 function Resolve-ArduinoSource {
     param([Parameter(Mandatory = $true)][string]$Path)
@@ -258,6 +259,23 @@ if (Test-Path -LiteralPath $stagingRoot) {
 $staging = Join-Path $stagingRoot 'user_code'
 New-Item -ItemType Directory -Path $staging | Out-Null
 
+$hostImage = Join-Path $staging '[0]code.bin'
+& $objcopyPath -O binary $elfPath $hostImage
+if ($LASTEXITCODE -ne 0) { throw "objcopy failed with exit code $LASTEXITCODE" }
+$hostImageSize = (Get-Item -LiteralPath $hostImage).Length
+Write-Host "CI13XX host image [0]code.bin: $hostImageSize bytes"
+# Two 10-byte records and a count occupy a 32-byte aligned header. Only
+# the first payload needs padding; the last image ends at its actual length.
+$containerSize = 32 + (($hostImageSize + 15) -band ([long]-16)) + (Get-Item -LiteralPath $secondCore).Length
+function Assert-ImageCapacity([long]$Size) {
+    if ($Size -gt $MaxUserCodeSize) {
+        $message = "Sketch too big: CI130x dual-core user_code.bin needs $Size bytes; limit $MaxUserCodeSize bytes; over by $($Size - $MaxUserCodeSize) bytes."
+        [Console]::Error.WriteLine($message)
+        exit 1
+    }
+}
+Assert-ImageCapacity $containerSize
+
 $resourceMacroPattern = '^\s*#define\s+(?:VOICEMP3|VOICE|WAKEWORD|COMMAND)[0-9]+\s+'
 $hasResourceMacros = [bool](Select-String `
         -LiteralPath $sourcePath `
@@ -338,15 +356,7 @@ if ($existingEntryDirectories.Count -gt 0) {
     & $mergeUserFileEntries @mergeArguments
 }
 
-$hostImage = Join-Path $staging '[0]code.bin'
 $algorithmImage = Join-Path $staging '[1]code.bin'
-
-& $objcopyPath -O binary $elfPath $hostImage
-if ($LASTEXITCODE -ne 0) {
-    throw "objcopy failed with exit code $LASTEXITCODE"
-}
-$hostImageSize = (Get-Item -LiteralPath $hostImage).Length
-Write-Host "CI13XX host image [0]code.bin: $hostImageSize bytes"
 
 Copy-Item -LiteralPath $secondCore -Destination $algorithmImage -Force
 
@@ -360,23 +370,14 @@ if (-not (Test-Path -LiteralPath $mergedImage -PathType Leaf)) {
     throw "ci-tool-kit did not create the expected image: $mergedImage"
 }
 $mergedImageSize = (Get-Item -LiteralPath $mergedImage).Length
-if ($mergedImageSize -gt $MaxUserCodeSize) {
-    throw "Merged user_code.bin is $mergedImageSize bytes, exceeding the vendor user-code/SRAM limit ($MaxUserCodeSize bytes)."
-}
+Assert-ImageCapacity $mergedImageSize
 
 Copy-Item -LiteralPath $mergedImage -Destination $outputFullPath -Force
 Write-Host "CI13XX user-code image: $outputFullPath ($mergedImageSize / $MaxUserCodeSize bytes)"
 
-& $citoolPath compose `
-    --chip $Chip `
-    --user-code $outputFullPath `
-    --user-code-capacity $MaxUserCodeSize `
-    --asr $resourceFiles.ASR `
-    --dnn $resourceFiles.DNN `
-    --voice $resourceFiles.Voice `
-    --user-file $effectiveUserFile `
-    --output $firmwareOutputFullPath `
-    --force
+Invoke-CapacityTool $citoolPath @('compose', '--chip', $Chip, '--user-code', $outputFullPath,
+    '--user-code-capacity', $MaxUserCodeSize, '--asr', $resourceFiles.ASR, '--dnn', $resourceFiles.DNN,
+    '--voice', $resourceFiles.Voice, '--user-file', $effectiveUserFile, '--output', $firmwareOutputFullPath, '--force')
 if ($LASTEXITCODE -ne 0) {
     throw "citool-cli compose failed with exit code $LASTEXITCODE"
 }

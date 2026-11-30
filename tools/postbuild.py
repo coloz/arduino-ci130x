@@ -19,6 +19,26 @@ USER_FILE_HEADER_SIZE = 2
 USER_FILE_ENTRY_SIZE = 10
 
 
+def run_with_capacity_diagnostics(argv):
+    diagnostic = None
+    with subprocess.Popen(argv, stderr=subprocess.PIPE) as process:
+        for raw in process.stderr:
+            sys.stderr.buffer.write(raw)
+            sys.stderr.buffer.flush()
+            line = raw.decode('utf-8', errors='replace').rstrip()
+            region = re.search(r"region [`']SRAM' overflowed by (\d+) bytes$", line)
+            if region:
+                diagnostic = f'CI130x SRAM overflow by {region[1]} bytes (code and data share SRAM).'
+            elif line.startswith(('Error: non-user-code partitions do not fit in Flash:',
+                                  'Error: user-code exceeds the Flash layout limit:',
+                                  'Error: user-code exceeds --user-code-capacity:')):
+                diagnostic = line[len('Error: '):]
+        status = process.wait()
+    if status and diagnostic:
+        print(f'Sketch does not fit: {diagnostic}', file=sys.stderr)
+    return status
+
+
 def run_command(args, description="Command"):
     """Run a command and check for errors."""
     print(f"Running: {' '.join(args)}", flush=True)
@@ -302,6 +322,21 @@ def main():
     staging = staging_root / 'user_code'
     staging.mkdir(parents=True)
 
+    host_image = staging / '[0]code.bin'
+    run_command([str(objcopy_path), '-O', 'binary', str(elf_path), str(host_image)],
+                'objcopy ELF to binary')
+    host_image_size = host_image.stat().st_size
+    print(f"CI13XX host image [0]code.bin: {host_image_size} bytes")
+
+    def check_image_capacity(size):
+        if size > args.max_user_code_size:
+            raise SystemExit(f'Sketch too big: CI130x dual-core user_code.bin needs {size} bytes; '
+                             f'limit {args.max_user_code_size} bytes; over by {size - args.max_user_code_size} bytes.')
+
+    # See build_user_code_container: the final payload has no trailing padding.
+    check_image_capacity(align_up(USER_FILE_HEADER_SIZE + 2 * USER_FILE_ENTRY_SIZE, 16)
+                         + align_up(host_image_size, 16) + second_core.stat().st_size)
+
     source_text = source_path.read_text(encoding='utf-8-sig')
     resource_macro_pattern = re.compile(
         r'^\s*#define\s+(?:VOICEMP3|VOICE|WAKEWORD|COMMAND)[0-9]+\s+',
@@ -377,16 +412,6 @@ def main():
             ])
         run_command(merge_arguments, "merge_user_file_entries")
 
-    # Host image - extract from ELF
-    host_image = staging / '[0]code.bin'
-    run_command([
-        str(objcopy_path), '-O', 'binary',
-        str(elf_path), str(host_image)
-    ], "objcopy ELF to binary")
-
-    host_image_size = host_image.stat().st_size
-    print(f"CI13XX host image [0]code.bin: {host_image_size} bytes")
-
     # Algorithm image - copy the archive
     algorithm_image = staging / '[1]code.bin'
     shutil.copy2(second_core, algorithm_image)
@@ -447,15 +472,14 @@ def main():
         )
 
     merged_image_size = merged_image.stat().st_size
-    if merged_image_size > args.max_user_code_size:
-        raise ValueError(f"Merged user_code.bin is {merged_image_size} bytes, exceeding the vendor user-code/SRAM limit ({args.max_user_code_size} bytes).")
+    check_image_capacity(merged_image_size)
 
     # Copy to final output
     shutil.copy2(merged_image, output_full_path)
     print(f"CI13XX user-code image: {output_full_path} ({merged_image_size} / {args.max_user_code_size} bytes)")
 
     # Use citool-cli to compose the complete firmware
-    run_command([
+    status = run_with_capacity_diagnostics([
         str(citool_path), 'compose',
         '--chip', args.chip,
         '--user-code', str(output_full_path),
@@ -466,7 +490,9 @@ def main():
         '--user-file', str(effective_user_file),
         '--output', str(firmware_output_path),
         '--force'
-    ], "citool-cli compose")
+    ])
+    if status:
+        raise SystemExit(status)
 
     # Inspect the firmware
     run_command([
@@ -477,4 +503,6 @@ def main():
 
 
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['link']:
+        sys.exit(run_with_capacity_diagnostics(sys.argv[2:]))
     main()
