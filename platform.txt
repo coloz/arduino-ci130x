@@ -75,7 +75,9 @@ recipe.ar.pattern="{compiler.path}{compiler.ar.cmd}" {compiler.ar.flags} {compil
 # application glue are compiled by the prebuild hook. The response file links
 # those objects directly; only components distributed without source remain as
 # vendor archives. The Arduino core wraps scheduler startup to add setup()/loop().
-recipe.c.combine.pattern="{compiler.path}{compiler.c.elf.cmd}" {compiler.c.elf.flags} {compiler.c.elf.wrap} {compiler.c.elf.extra_flags} -o "{build.path}/{build.project_name}.elf" -Wl,--start-group "@{build.path}/ci13xx_sdk_objects.rsp" {object_files} "{archive_file_path}" {compiler.libraries.ldflags} {compiler.c.elf.libs} -Wl,--end-group -Wl,-EL
+compiler.link.diagnostics=-wrapper "python3,{runtime.platform.path}/tools/postbuild.py,link"
+compiler.link.diagnostics.windows=-wrapper "powershell.exe,-NoProfile,-ExecutionPolicy,Bypass,-File,{runtime.platform.path}/tools/link.ps1"
+recipe.c.combine.pattern="{compiler.path}{compiler.c.elf.cmd}" {compiler.link.diagnostics} {compiler.c.elf.flags} {compiler.c.elf.wrap} {compiler.c.elf.extra_flags} -o "{build.path}/{build.project_name}.elf" -Wl,--start-group "@{build.path}/ci13xx_sdk_objects.rsp" {object_files} "{archive_file_path}" {compiler.libraries.ldflags} {compiler.c.elf.libs} -Wl,--end-group -Wl,-EL
 
 # First build the CI13XX two-image user-code container. If the sketch declares
 # resource macros or links variable-number String playback, generate resources

@@ -466,6 +466,8 @@ Arduino IDE 的 **文件 > 示例** 菜单中包含：
 
 代码、只读数据、读写数据、BSS、栈和运行时 heap 共用一段 `0x82000`
 （532480 B）host SRAM，代码在启动时从 Flash 加载到 SRAM。根据芯片厂家的确认，
+链接失败时，`Sketch does not fit: CI130x SRAM overflow` 表示代码和数据放不进共享的运行 SRAM，不代表物理 Flash 写满。链接成功后，SDK 按实际 host 镜像、16 字节对齐和所选算法镜像计算双核容器大小；若超过当前配置的上限，输出 `Sketch too big` 和超出字节数，在语音资源生成之前终止。Flash 分区容量则以 `citool-cli compose` 的 4 KiB 对齐布局为准，不用 ELF 大小猜测；分区失败时保留原始错误并输出 `Sketch does not fit`。这些检查不需要连接开发板。
+
 Arduino 保留原厂 SDK 的最终 `user_code.bin <= 0x70000`（448 KiB）硬限制；超过时
 后处理立即报错，不会生成或烧录完整固件。AEC/CWSL+AEC 第二核镜像分别为
 76,584/76,648 B，菜单相应收紧 host program 上限。CI1302 选择官方 CWSL 四件套时还受
