@@ -12,12 +12,12 @@
         {
           "name": "ChipIntelli CI130X Arduino",
           "architecture": "ci13xx",
-          "version": "1.0.17",
+          "version": "1.0.19",
           "category": "Contributed",
-          "url": "https://github.com/coloz/arduino-ci130x/releases/download/v1.0.17/arduino-ci130x-1.0.17.zip",
-          "archiveFileName": "arduino-ci130x-1.0.17.zip",
-          "checksum": "SHA-256:868bca06c0d500cdbea8ac80cba91906c6173d9692a1f97f7a1c4029b98a7be3",
-          "size": "45321092",
+          "url": "https://github.com/coloz/arduino-ci130x/releases/download/v1.0.19/arduino-ci130x-1.0.19.zip",
+          "archiveFileName": "arduino-ci130x-1.0.19.zip",
+          "checksum": "SHA-256:8c35f8b452342dce50653f4b0d0f2c739a109d2ed4838da5d3ec630a098aaf38",
+          "size": "45323802",
           "boards": [
             {
               "name": "ChipIntelli CI1302 (SSOP24, 2 MB)"

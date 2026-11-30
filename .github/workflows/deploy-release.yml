@@ -9,7 +9,7 @@ on:
       release_tag:
         description: Existing release tag to update
         required: true
-        default: v1.0.17
+        default: v1.0.19
 
 permissions:
   contents: write
@@ -68,9 +68,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          pwsh -NoProfile -File tools/tests/test_gpio_pinmux.ps1 -Cxx g++
           python3 tools/tests/test_hardware_serial_rx.py
           python3 -B tools/tests/test_prepare_ir_database.py
           python3 -B tools/tests/test_user_file_overlays.py
+          python3 -B tools/tests/test_capacity_diagnostics.py
           mkdir -p "$RUNNER_TEMP/ci13xx-tests"
           g++ -std=c++14 -Wall -Wextra -Werror -pedantic \
             -Ilibraries/EEPROM/tests/fakes -Itools/sdk/include \
@@ -114,6 +116,8 @@ jobs:
             tools/merge_user_file_entries.ps1 \
             tools/postbuild.py \
             tools/postbuild.ps1 \
+            tools/capacity_diagnostics.ps1 \
+            tools/link.ps1 \
             tools/prepare_ir_database.py \
             tools/prepare_ir_database.ps1 \
             tools/prepare_resources.py \
@@ -136,6 +140,8 @@ jobs:
             tools/merge_user_file_entries.ps1
             tools/postbuild.py
             tools/postbuild.ps1
+            tools/capacity_diagnostics.ps1
+            tools/link.ps1
             tools/prepare_ir_database.py
             tools/prepare_ir_database.ps1
             tools/prepare_resources.py
@@ -320,28 +326,20 @@ jobs:
           cat > release-notes.md <<'EOF'
           ## 主要更新
 
-          - 主草图声明 `#define CHIPINTELLI_IR_DATABASE 1` 后，编译前自动准备官方空调码库 `[50000]ir_data_2024_08_16.bin`；Raw/NEC 无需开启。
-          - aily 工程自动同步 `src/recursos/user_file_entries/` 和本轮 `.temp/sketch/recursos/user_file_entries/`，首次编译即可打包；兼容 aily-builder 不带扩展名的草图路径。
-          - 红外码库使用公共资源目录，与 CWSL 无关。打包统一合并公共目录与旧算法目录的资源，同 ID 同内容去重、不同内容报错。
-          - 增加源文件大小和 SHA-256 校验、原子复制及托管清理。删除宏或设为 `0` 后只清理自动生成且未修改的文件，保留用户资源。
-          - 更新空调示例与文档；CI1302 开启数据库宏时在编译前给出容量限制提示。
+          - 区分运行 SRAM 溢出、双核用户代码镜像超限和 Flash 资源分区放不下。保留原生错误，同时输出可供 Blockly 识别的原因。
+          - 双核用户代码在生成语音资源前核对实际镜像长度，不必等到固件合成后才发现超限。
           - 继续复用 `v1.0.10` 发布的 Nuclei GCC 9.2.0 三平台工具包和 `citool-cli-v1.2.2` 工具包；本 release 不重复上传编译器或 CLI 资产。
 
           ## 验证
 
-          - Windows 下 48 项 Python/PowerShell 资源准备测试及 8 项资源合并测试通过，发布工作流重新执行这些测试、EEPROM 与串口接收回归。
-          - Arduino CLI 实测 CI1306 空调首次编译、切换 CWSL 算法、移除宏后的增量编译；验证两个资源目录及最终固件中的 ID 50000、大小和 SHA-256。
-          - aily-builder 完整编译及最终固件码库校验通过；本次未进行硬件烧录测试。
-          - Arduino 平台版本、归档结构与运行时脚本由发布工作流校验。
-          - Windows x86_64、macOS Universal（Intel + Apple Silicon）和 Linux x86_64 公共工具包由发布工作流校验版本、结构和 SHA-256。
-          - Arduino 平台归档、公共工具依赖和 Boards Manager 索引由发布工作流统一校验后生成。
+          - Windows Arduino CLI 验证 CI1302、CI1303、CI1306 默认配置正常编译，三个型号的三类容量错误均可区分。CI1306 另以 aily-builder 验证真实输出。
+          - 发布工作流重新执行 GPIO、资源准备、资源合并、EEPROM 和串口接收回归，并校验平台归档结构及运行时脚本。
+          - 发布工作流校验共享工具包的结构与 SHA-256，并按实际平台归档生成 Boards Manager 索引和校验文件。
 
           ## 使用提示
 
-          - 配合 aily Blockly `@aily-project/lib-chipintelli-ir@1.2.0`，两种空调初始化积木会自动生成启用宏，无需手动复制文件。
-          - 手写代码请在主 `.ino` 文件顶层、`#include` 之前声明单个字面量 `0` 或 `1`；头文件或编译参数中的宏不作为资源开关输入。
-          - 空调数据库需 CI1303/CI1306 或对应 4 MB 开发板；CI1302 标准布局仅支持 Raw/NEC。
-          - 本平台仍为开发预览版。该发布包不包含 WiFi、BLE 和 ESPLink 外接模块库。
+          - SRAM 报错应检查代码和运行数据；Flash 分区报错应检查资源。不能用物理 Flash 大小代替用户镜像上限。
+          - 本平台仍为开发预览版；本次验证不替代实体板回归。
           EOF
 
           release_assets=(
