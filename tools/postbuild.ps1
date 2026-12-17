@@ -176,6 +176,60 @@ function Assert-Ci1302IrDatabaseLayout {
         'mode remains available when user-file ID 50000 is absent.')
 }
 
+function Set-AsrOnlyVoice {
+    param(
+        [string]$Chip, [string]$Algorithm, [string]$SourceText, [string]$ElfSymbols,
+        [string]$GeneratedResources, [string]$PlatformRoot
+    )
+
+    if ($Chip -ne 'ci1302' -or $Algorithm -notin @('aec', 'null')) { return $false }
+    if ($SourceText -cmatch '(?m)^\s*#\s*(?:define\s+VOICE(?:MP3)?[0-9]+|include\s*[<"]ChipIntelliAudio\.h[>"])') {
+        return $false
+    }
+    # LTO can inline playVoice() in another translation unit. SDK flash lookup
+    # is compiled without LTO. Require a known SDK symbol before trusting nm.
+    if ($ElfSymbols -cnotmatch '(?m)^[0-9a-fA-F]+ [Tt] ci_flash_data_info_init\r?$') {
+        return $false
+    }
+    $playback = 'ChipIntelliAudio|playLocalizedNumber|get_voice_addr_by_id|prompt_play_by_|' +
+        'ci_arduino_prompt_play_voice_sequence|\bplay_prompt\b|pause_audio_play_prompt|' +
+        'read_weakup_voice_to_ram|get_partition_table'
+    if ($ElfSymbols -cmatch $playback) { return $false }
+
+    # Pre-seeded files and a successful exit alone cannot prove ASR generation.
+    # A fresh request and a cache hit both supply this per-build receipt.
+    $receipt = Join-Path $GeneratedResources 'citool-service.json'
+    try {
+        $record = Get-Content -LiteralPath $receipt -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $request = $record.asr_request
+        $files = $record.files
+        if ($record.schema_version -ne 1 -or $request.chip_type -cne 'CI1302' -or
+            $request.commands -isnot [array] -or $request.commands.Count -eq 0 -or
+            $record.PSObject.Properties['tts_request'] -or $record.PSObject.Properties['tts_task_id'] -or
+            @($files.PSObject.Properties).Count -ne 3) { return $false }
+        foreach ($name in @('asr.bin', 'dnn.bin', 'user_file.bin')) {
+            $path = Join-Path $GeneratedResources $name
+            $size = (Get-Item -LiteralPath $path -ErrorAction Stop).Length
+            if ($size -eq 0 -or $size -ne $files.$name.size -or
+                (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash -ne $files.$name.sha256) {
+                return $false
+            }
+        }
+    }
+    catch { return $false }
+
+    $voice = Join-Path $GeneratedResources 'voice.bin'
+    $defaultHash = 'c1948b068deebb58a455a27ca4b9941d331e613daf2baeb99422587ef9d58318'
+    if ((Get-FileHash -LiteralPath $voice -Algorithm SHA256).Hash -ne $defaultHash) { return $false }
+    $compact = Join-Path $PlatformRoot 'recursos/voice_asr_only.bin'
+    $compactHash = '339953cdd715199abd138901b91fbda0ab004fed8b5c7a7931071023db2312c5'
+    if ((Get-FileHash -LiteralPath $compact -Algorithm SHA256).Hash -ne $compactHash) {
+        throw "Invalid bundled CI1302 ASR-only voice resource: $compact"
+    }
+    Copy-Item -LiteralPath $compact -Destination $voice -Force
+    return $true
+}
+
 if ($env:OS -ne 'Windows_NT') {
     throw 'CI13XX post-build packaging is currently supported on Windows only.'
 }
@@ -284,7 +338,7 @@ $hasResourceMacros = [bool](Select-String `
         -Quiet)
 $elfSymbols = & $nmPath $elfPath 2>&1
 if ($LASTEXITCODE -ne 0) {
-    throw "nm failed while inspecting variable-number playback usage (exit code $LASTEXITCODE)"
+    throw "nm failed while inspecting audio playback usage (exit code $LASTEXITCODE)"
 }
 $usesVariableNumberVoices = [bool]($elfSymbols -match 'playLocalizedNumber')
 $needsGeneratedResources = $hasResourceMacros -or $usesVariableNumberVoices
@@ -333,6 +387,11 @@ if ($needsGeneratedResources) {
             -SelectedChip $Chip `
             -BaseUserFile $resourceFiles.UserFile `
             -EntriesDirectory $entriesDirectory
+    }
+    if (Set-AsrOnlyVoice -Chip $Chip -Algorithm $Algorithm -PlatformRoot $platformRoot `
+            -GeneratedResources $generatedResources -ElfSymbols ($elfSymbols -join "`n") `
+            -SourceText (Get-Content -LiteralPath $sourcePath -Raw -Encoding UTF8)) {
+        Write-Host 'CI1302 ASR only: staged compact voice.bin (3709 bytes, saves 368 KiB of Flash).'
     }
 }
 else {

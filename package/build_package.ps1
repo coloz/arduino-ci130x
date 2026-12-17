@@ -245,7 +245,7 @@ function Copy-PlatformTree {
     $resourcesTarget = Join-Path $Destination 'recursos'
     New-Item -ItemType Directory -Path $resourcesTarget | Out-Null
     $resourceNames = @('manifest.json', 'asr.bin', 'dnn.bin', 'voice.bin', 'user_file.bin')
-    foreach ($name in $resourceNames) {
+    foreach ($name in ($resourceNames + 'voice_asr_only.bin')) {
         $item = Join-Path (Join-Path $Source 'recursos') $name
         if (-not (Test-Path -LiteralPath $item -PathType Leaf)) {
             throw "Required Standard release resource is missing: $item"
