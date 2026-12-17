@@ -62,6 +62,7 @@ namespace SDLib {
       Sd2Card card;
       SdVolume volume;
       SdFile root;
+      void unmount(); // Caller holds the filesystem lock.
 
       // my quick&dirty iterator, should be replaced
       SdFile getParentDir(const char *filepath, int *indx);
@@ -76,8 +77,8 @@ namespace SDLib {
       uint8_t cardErrorCode() const { return card.errorCode(); }
       uint8_t cardErrorData() const { return card.errorData(); }
 
-      // Close the volume and release the SPI bus and SD pins. Call begin()
-      // again before accessing an inserted or replaced card.
+      // Close files before end() or another begin(). Both invalidate open
+      // handles and discard unsynced data, as the card may have changed.
       void end();
 
       // Open the specified file/directory with the supplied mode (e.g. read or

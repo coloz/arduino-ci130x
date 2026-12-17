@@ -59,9 +59,9 @@ public:
 
   size_t requestFrom(uint8_t address, size_t quantity, bool sendStop = true);
 
-  // Starts a zero-copy receive / copied-transmit master transaction and
-  // returns immediately. The callback runs in the Arduino event dispatcher,
-  // never in the IIC ISR. readData must remain valid until the callback.
+  // The driver copies writeData on submission and delivers received bytes to
+  // readData before calling back in the Arduino event dispatcher. Keep
+  // readData valid until the callback or cancellation.
   bool transferAsync(uint8_t address, const uint8_t *writeData,
                      size_t writeSize, uint8_t *readData, size_t readSize,
                      bool sendStop, TransferCallback callback,
@@ -111,6 +111,10 @@ private:
     Read,
     Stop
   };
+  // Task-side work that owns the controller outside the IRQ state machine.
+  enum class Reservation : uint8_t {
+    None, Starting, ArmingTimer, Expired, Recovering, Cancelling
+  };
 
   bool configure(uint32_t frequency, uint8_t address, Mode mode);
   void configurePins();
@@ -124,9 +128,10 @@ private:
   bool startMasterTransfer(uint8_t address, const uint8_t *writeData,
                            size_t writeSize, size_t readSize, bool sendStop,
                            TransferCallback callback, void *context,
-                           void *waiter);
+                           void *waiter, uint8_t *asyncReadData = nullptr);
   bool waitMasterTransfer();
   void finishMasterFromIsr(uint8_t result, bool busHeld);
+  void clearMasterCallback();
   void issueReadFromIsr();
   void issueStopFromIsr();
   uint32_t effectiveTimeoutMicros() const;
@@ -160,6 +165,7 @@ private:
   volatile uint32_t _pendingReceiveGeneration;
   volatile uint32_t _callbackDrops;
   volatile MasterState _masterState;
+  volatile Reservation _reservation;
   volatile bool _masterActive;
   volatile bool _masterCompletionPending;
   volatile uint8_t _masterResult;

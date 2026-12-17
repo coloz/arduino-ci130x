@@ -236,23 +236,21 @@ class SdFile : public Print {
     }
     /** \return True if this is a SdFile for a directory else false. */
     uint8_t isDir(void) const {
-      return type_ >= FAT_FILE_TYPE_MIN_DIR;
+      return isOpen() && type_ >= FAT_FILE_TYPE_MIN_DIR;
     }
     /** \return True if this is a SdFile for a file else false. */
     uint8_t isFile(void) const {
-      return type_ == FAT_FILE_TYPE_NORMAL;
+      return isOpen() && type_ == FAT_FILE_TYPE_NORMAL;
     }
     /** \return True if this is a SdFile for an open file/directory else false. */
-    uint8_t isOpen(void) const {
-      return type_ != FAT_FILE_TYPE_CLOSED;
-    }
+    uint8_t isOpen(void) const;
     /** \return True if this is a SdFile for a subdirectory else false. */
     uint8_t isSubDir(void) const {
-      return type_ == FAT_FILE_TYPE_SUBDIR;
+      return isOpen() && type_ == FAT_FILE_TYPE_SUBDIR;
     }
     /** \return True if this is a SdFile for the root directory. */
     uint8_t isRoot(void) const {
-      return type_ == FAT_FILE_TYPE_ROOT16 || type_ == FAT_FILE_TYPE_ROOT32;
+      return isOpen() && (type_ == FAT_FILE_TYPE_ROOT16 || type_ == FAT_FILE_TYPE_ROOT32);
     }
     void ls(uint8_t flags = 0, uint8_t indent = 0);
     uint8_t makeDir(SdFile* dir, const char* dirName);
@@ -445,6 +443,7 @@ class SdFile : public Print {
     uint32_t  fileSize_;      // file size in bytes
     uint32_t  firstCluster_;  // first cluster of file
     SdVolume* vol_;           // volume where file is located
+    uint32_t mount_;          // cache generation at open
 
     // private functions
     uint8_t addCluster(void);
@@ -482,7 +481,7 @@ union cache_t {
 class SdVolume {
   public:
     /** Create an instance of SdVolume */
-    SdVolume(void) : allocSearchStart_(2), fatType_(0) {}
+    SdVolume(void) : mount_(0), allocSearchStart_(2), fatType_(0) {}
     /** Clear the cache and returns a pointer to the cache.  Used by the WaveRP
         recorder to do raw write to the SD card.  Not for normal apps.
     */
@@ -506,6 +505,10 @@ class SdVolume {
       return init(dev, 1) ? true : init(dev, 0);
     }
     uint8_t init(Sd2Card* dev, uint8_t part);
+    /** Invalidate handles and discard cached sectors without touching the card. */
+    void end() {
+      if (mount_ == generation_) resetCache(nullptr);
+    }
 
     // inline functions that return volume info
     /** \return The volume's cluster size in blocks. */
@@ -538,7 +541,7 @@ class SdVolume {
     }
     /** \return The FAT type of the volume. Values are 12, 16 or 32. */
     uint8_t fatType(void) const {
-      return fatType_;
+      return mount_ == generation_ ? fatType_ : 0;
     }
     /** \return The number of entries in the root directory for FAT16 volumes. */
     uint32_t rootDirEntryCount(void) const {
@@ -582,6 +585,9 @@ class SdVolume {
     static uint8_t cacheDirty_;         // cacheFlush() will write block if true
     static uint32_t cacheMirrorBlock_;  // block number for mirror FAT
     //
+    static uint32_t generation_;  // one active mount per shared block cache
+    void resetCache(Sd2Card* dev);
+    uint32_t mount_;
     uint32_t allocSearchStart_;   // start cluster for alloc search
     uint8_t blocksPerCluster_;    // cluster size in blocks
     uint32_t blocksPerFat_;       // FAT size in blocks
@@ -638,4 +644,8 @@ class SdVolume {
       return (cacheMirrorBlock_ != 0);
     }
 };
+
+inline uint8_t SdFile::isOpen() const {
+  return type_ != FAT_FILE_TYPE_CLOSED && mount_ == SdVolume::generation_;
+}
 #endif  // SdFat_h

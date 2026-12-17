@@ -55,6 +55,19 @@ Wire.transferAsync(0x40, &reg, 1, value, sizeof(value), true,
 The callback runs in Arduino task context, never in `IIC0_IRQHandler()`.
 Only one controller transaction may be active at a time; `transferBusy()` and
 `cancelTransfer()` expose that state.
+Keep the receive buffer valid until the callback or cancellation. A rejected
+`transferAsync()` call leaves the accepted transfer's destination unchanged,
+including while the callback is queued. The callback can start a new transfer.
+If the timeout expires before START, submission returns `false` with status 5
+and no callback. Cancelling during timeout recovery discards the callback,
+but `transferBusy()` stays true until the controller reset finishes. If the
+dispatcher queue fills, the driver drops the callback, leaves the receive
+buffer untouched, increments `callbackDrops()` and reports status 9.
+
+Use one task or an external lock to serialize configuration and synchronous
+operations with other callers. Keep ownership through the last `read()` of
+a `requestFrom()` response. A busy check alone cannot protect a sequence of
+calls that share the controller's internal buffers.
 
 The transfer timeout defaults to 25 ms and follows the Arduino Wire timeout
 API, with a non-disableable 25 ms hardware fail-safe:

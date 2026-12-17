@@ -190,16 +190,19 @@ HardwareSerial::HardwareSerial(uint8_t uartNumber)
       _dmaWaiter(nullptr) {}
 
 bool HardwareSerial::setRxBuffer(uint8_t *buffer, size_t size) {
-    if (_started) {
-        _lastError = HardwareSerialStartError::Busy;
-        return false;
-    }
     if (buffer == nullptr) {
         buffer = rxBufferForNumber(_uartNumber);
         size = rxSizeForNumber(_uartNumber);
     }
+    taskENTER_CRITICAL();
+    if (_started) {
+        _lastError = HardwareSerialStartError::Busy;
+        taskEXIT_CRITICAL();
+        return false;
+    }
     if (size < 2U || size > 32768U || (size & (size - 1U)) != 0U) {
         _lastError = HardwareSerialStartError::UnsupportedConfig;
+        taskEXIT_CRITICAL();
         return false;
     }
     _rxBuffer = buffer;
@@ -207,6 +210,7 @@ bool HardwareSerial::setRxBuffer(uint8_t *buffer, size_t size) {
     _rxMask = static_cast<uint16_t>(size - 1U);
     _rxHead = _rxTail = 0;
     _lastError = HardwareSerialStartError::None;
+    taskEXIT_CRITICAL();
     return true;
 }
 
@@ -225,7 +229,7 @@ void HardwareSerial::begin(unsigned long baud, uint32_t config) {
     }
 
     if (_started) {
-        end();
+        stop(false);  // Reconfigure the UART with the same RX storage.
     }
 
     uint8_t pins[2];
@@ -277,20 +281,38 @@ void HardwareSerial::begin(unsigned long baud, uint32_t config) {
 }
 
 void HardwareSerial::end() {
-    if (!_started) return;
-    (void)flush(kDefaultWriteTimeoutMs);
-    (void)enableTxDMA(false);
+    stop(true);
+}
 
-    UART_TypeDef *uart = uartForNumber(_uartNumber);
-    eclic_irq_disable(irqForNumber(_uartNumber));
-    UART_IntMaskConfig(uart, UART_AllInt, ENABLE);
-    UART_EN(uart, DISABLE);
-    UART_IntClear(uart, UART_AllInt);
-    UART_FIFOClear(uart);
-    UART_CRConfig(uart, UART_TXE, DISABLE);
-    UART_CRConfig(uart, UART_RXE, DISABLE);
+void HardwareSerial::stop(bool releaseRxBuffer) {
+    const bool wasStarted = _started;
+    if (wasStarted) {
+        (void)flush(kDefaultWriteTimeoutMs);
+        (void)enableTxDMA(false);
+
+        UART_TypeDef *uart = uartForNumber(_uartNumber);
+        eclic_irq_disable(irqForNumber(_uartNumber));
+        UART_IntMaskConfig(uart, UART_AllInt, ENABLE);
+        UART_EN(uart, DISABLE);
+        UART_IntClear(uart, UART_AllInt);
+        UART_FIFOClear(uart);
+        UART_CRConfig(uart, UART_TXE, DISABLE);
+        UART_CRConfig(uart, UART_RXE, DISABLE);
+    }
+
+    // Publish the stopped state and the complete ring together. An explicit
+    // end() also cancels storage configured before a failed or pending begin().
+    taskENTER_CRITICAL();
     _started = false;
     _rxHead = _rxTail = 0;
+    if (releaseRxBuffer) {
+        _rxBuffer = rxBufferForNumber(_uartNumber);
+        _rxBufferSize = rxSizeForNumber(_uartNumber);
+        _rxMask = static_cast<uint16_t>(_rxBufferSize - 1U);
+    }
+    taskEXIT_CRITICAL();
+    if (!wasStarted) return;
+
     _txHead = _txTail = 0;
     TaskHandle_t rxWaiter = static_cast<TaskHandle_t>(_rxWaiter);
     TaskHandle_t txWaiter = static_cast<TaskHandle_t>(_txWaiter);
@@ -327,14 +349,15 @@ int HardwareSerial::availableForWrite() {
 }
 
 int HardwareSerial::peek() {
-    if (!_started || _rxHead == _rxTail) return -1;
-    return _rxBuffer[_rxTail];
+    taskENTER_CRITICAL();
+    const int value = _started && _rxHead != _rxTail ? _rxBuffer[_rxTail] : -1;
+    taskEXIT_CRITICAL();
+    return value;
 }
 
 int HardwareSerial::read() {
-    if (!_started) return -1;
     taskENTER_CRITICAL();
-    if (_rxHead == _rxTail) {
+    if (!_started || _rxHead == _rxTail) {
         taskEXIT_CRITICAL();
         return -1;
     }
