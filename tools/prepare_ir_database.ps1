@@ -23,8 +23,9 @@ function Resolve-IRSource {
     throw "Arduino source file not found. Tried: $($candidates -join ', ')"
 }
 
-function Test-IRDatabaseEnabled {
+function Get-IRDatabaseSetting {
     param([string]$Path)
+    # Keep an omitted declaration distinct from an explicit opt-out.
     $text = [string](Get-Content -LiteralPath $Path -Raw -Encoding UTF8)
     # Translation phase 2 precedes comment handling, including continued //.
     $text = [regex]::Replace($text, '\\\r?\n', '')
@@ -53,15 +54,23 @@ function Test-IRDatabaseEnabled {
             $value = $declaration.Groups[1].Value -ceq '1'
         }
     }
-    return $value -eq $true
+    return $value
 }
 
 function Test-OfficialIRDatabase {
     param([string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
     # PowerShell treats our dot-prefixed staging files as hidden on Unix.
-    if ((Get-Item -LiteralPath $Path -Force).Length -ne $databaseSize) { return $false }
-    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ceq $databaseHash
+    $file = Get-Item -LiteralPath $Path -Force
+    if ($file.Length -ne $databaseSize) { return $false }
+    # Windows PowerShell launched from a PowerShell 7 environment may lack
+    # Get-FileHash. Use the same SHA-256 implementation as the overlay merger.
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    try {
+        $hash = $sha256.ComputeHash([IO.File]::ReadAllBytes($file.FullName))
+        return [BitConverter]::ToString($hash).Replace('-', '') -ceq $databaseHash
+    }
+    finally { $sha256.Dispose() }
 }
 
 function Assert-IRPath {
@@ -99,6 +108,39 @@ function Test-IRManagedManifest {
     return $true
 }
 
+function Test-LegacyBlocklyCopy {
+    param([string]$Project, [string]$Target)
+    # Archives can omit the managed receipt. Only exclude a staged copy
+    # with an intact counterpart in the original Blockly project.
+    if (-not (Test-Path -LiteralPath $Target -PathType Leaf)) { return $false }
+    $package = Join-Path $Project 'package.json'
+    $abi = Join-Path $Project 'project.abi'
+    $original = Join-Path $Project "src/recursos/user_file_entries/$databaseName"
+    foreach ($path in @($package, $abi, $original, $Target)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
+        Assert-IRPath -Path $path -Root $Project
+    }
+    try {
+        $json = Get-Content -LiteralPath $package -Raw -Encoding UTF8
+        if (-not $json.TrimStart().StartsWith('{')) { return $false }
+        $metadata = $json | ConvertFrom-Json
+        $fields = $metadata.PSObject.Properties
+        if ($metadata.name -isnot [string] -or -not $metadata.name.Trim() -or
+            ($fields['type'] -and $metadata.type -ceq 'coder') -or
+            ($fields['arduinoSketch'] -and $metadata.arduinoSketch -is [bool] -and
+             $metadata.arduinoSketch)) { return $false }
+    }
+    catch { return $false }
+    foreach ($path in @($original, $Target)) {
+        $entries = [IO.Path]::GetDirectoryName($path)
+        $matches50000 = @(Get-ChildItem -LiteralPath $entries -Force | Where-Object { $_.Name -cmatch '^\[0*50000\]' })
+        if ($matches50000.Count -ne 1 -or $matches50000[0].Name -cne $databaseName -or
+            $matches50000[0].LinkType -eq 'HardLink' -or
+            -not (Test-OfficialIRDatabase -Path $path)) { return $false }
+    }
+    return $true
+}
+
 function Publish-IRDatabase {
     param([string]$Database, [string]$Target, [string]$Manifest)
     $directory = [IO.Path]::GetDirectoryName($Target)
@@ -125,7 +167,16 @@ function Publish-IRDatabase {
 
 try {
     $sourcePath = Resolve-IRSource -Path $Source
-    $enabled = Test-IRDatabaseEnabled -Path $sourcePath
+    $sketch = [IO.Path]::GetDirectoryName($sourcePath)
+    $temporary = [IO.Path]::GetDirectoryName($sketch)
+    $project = $null
+    if ([IO.Path]::GetFileName($sketch) -ieq 'sketch' -and [IO.Path]::GetFileName($temporary) -ieq '.temp') {
+        # Reject staging junctions pointing back into src, even with a receipt.
+        $project = [IO.Path]::GetDirectoryName($temporary)
+        Assert-IRPath -Path $sourcePath -Root $project
+    }
+    $setting = Get-IRDatabaseSetting -Path $sourcePath
+    $enabled = $setting -eq $true
     if ($enabled -and $Chip -ieq 'ci1302') {
         throw 'CHIPINTELLI_IR_DATABASE=1 requires CI1303/CI1306 (4 MB); the CI1302 standard resource layout has insufficient capacity. Remove the macro or use 0 for Raw/NEC.'
     }
@@ -135,11 +186,24 @@ try {
     }
     # The packager consumes sketch-local resources. For Blockly this is the
     # staged .temp/sketch tree; the original project remains a build input.
-    $sketch = [IO.Path]::GetDirectoryName($sourcePath)
     $entries = Join-Path $sketch 'recursos/user_file_entries'
     $target = Join-Path $entries $databaseName
     $manifest = Join-Path $entries $manifestName
-    if (-not $enabled -and -not (Test-Path -LiteralPath $manifest)) { return }
+    if (-not $enabled -and -not (Test-Path -LiteralPath $manifest)) {
+        if ($project -and [IO.Path]::GetFileName($temporary) -ceq '.temp' -and
+            [IO.Path]::GetFileName($sketch) -ceq 'sketch' -and
+            [IO.Path]::GetFileName($sourcePath) -ceq 'sketch.ino' -and
+            (Test-LegacyBlocklyCopy -Project $project -Target $target)) {
+            if ($setting -eq $false -or $Chip -ieq 'ci1302') {
+                Remove-Item -LiteralPath $target
+                Write-Host "CI13XX excluded unmarked IR database from staged sketch only: $target"
+            }
+            else {
+                Write-Warning 'CI13XX keeping unmarked IR database in staged sketch. Define CHIPINTELLI_IR_DATABASE 0 to exclude it or 1 to enable it.'
+            }
+        }
+        return
+    }
     foreach ($path in @($entries, $target, $manifest)) { Assert-IRPath -Path $path -Root $sketch }
     if ((Test-Path -LiteralPath $entries) -and -not (Test-Path -LiteralPath $entries -PathType Container)) {
         throw "IR entries path is not a directory: $entries"

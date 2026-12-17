@@ -7,6 +7,7 @@ pwsh is installed. All sketch fixtures live in a disposable temporary folder.
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -81,6 +82,17 @@ class PrepareDatabaseContract:
         (project / "project.abi").write_text("{}", encoding="utf-8")
         self.source = project / ".temp/sketch/sketch.ino"
         self.write_source(ENABLED)
+        return project
+
+    def make_restored_aily(self, code=DISABLED):
+        project = self.make_aily()
+        self.write_source(code)
+        original = self.entries(project / "src")
+        original.mkdir(parents=True)
+        # The cloud archive kept the resource but dropped the dotfile receipt.
+        (original / DATABASE_NAME).write_bytes(DATABASE)
+        (original / "[123]user data.bin").write_bytes(b"keep")
+        shutil.copytree(original, self.entries())
         return project
 
     def test_arduino_creates_common_overlay_and_is_idempotent(self):
@@ -169,6 +181,126 @@ class PrepareDatabaseContract:
                         str((current / MANIFEST_NAME).relative_to(self.root)),
                     }}
         self.assertEqual(self.snapshot(), expected)
+
+    def test_restored_legacy_database_excluded_from_staging_only(self):
+        project = self.make_restored_aily()
+        staged = self.entries() / DATABASE_NAME
+        for chip, code in (("ci1302", ""), ("ci1302", DISABLED),
+                           ("ci1303", DISABLED), ("ci1306", DISABLED)):
+            with self.subTest(chip=chip, code=code):
+                self.write_source(code)
+                shutil.copyfile(self.entries(project / "src") / DATABASE_NAME, staged)
+                expected = self.snapshot()
+                del expected[str(staged.relative_to(self.root))]
+                self.invoke(chip=chip, source=self.source.with_suffix(""))
+                self.assertEqual(self.snapshot(), expected)
+                self.invoke(chip=chip)
+                self.assertEqual(self.snapshot(), expected)
+
+    def test_restored_legacy_database_kept_without_opt_out_on_4mb(self):
+        self.make_restored_aily("// #define CHIPINTELLI_IR_DATABASE 0")
+        before = self.snapshot()
+        for chip in ("ci1303", "ci1306"):
+            output = self.invoke(chip=chip)
+            self.assertIn("keeping unmarked IR database", " ".join(output.split()))
+            self.assertEqual(self.snapshot(), before)
+        self.write_source(ENABLED)
+        before = self.snapshot()
+        self.invoke(chip="ci1306")
+        self.invoke(chip="ci1302", success=False)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_unmarked_copy_requires_a_blockly_project_and_intact_original(self):
+        project = self.make_restored_aily()
+        package = project / "package.json"
+        original = self.entries(project / "src") / DATABASE_NAME
+        for contents in ('{"name":"demo","type":"coder"}',
+                         '{"name":"demo","arduinoSketch":true}', '{}', 'invalid'):
+            with self.subTest(package=contents):
+                package.write_text(contents, encoding="utf-8")
+                before = self.snapshot()
+                self.invoke(chip="ci1302")
+                self.assertEqual(self.snapshot(), before)
+        package.write_text('{"name":"demo","type":"blockly"}', encoding="utf-8")
+        original.write_bytes(b"modified original")
+        before = self.snapshot()
+        self.invoke(chip="ci1302")
+        self.assertEqual(self.snapshot(), before)
+        original.unlink()
+        before = self.snapshot()
+        self.invoke(chip="ci1302")
+        self.assertEqual(self.snapshot(), before)
+        original.write_bytes(DATABASE)
+        (project / "project.abi").unlink()
+        before = self.snapshot()
+        self.invoke(chip="ci1302")
+        self.assertEqual(self.snapshot(), before)
+
+    def test_unmarked_custom_or_duplicate_staged_database_is_preserved(self):
+        self.make_restored_aily()
+        staged = self.entries() / DATABASE_NAME
+        staged.write_bytes(DATABASE[::-1])  # identical size, wrong SHA-256
+        before = self.snapshot()
+        self.invoke()
+        self.assertEqual(self.snapshot(), before)
+        staged.write_bytes(DATABASE)
+        (self.entries() / "[050000]duplicate.bin").write_bytes(DATABASE)
+        before = self.snapshot()
+        self.invoke()
+        self.assertEqual(self.snapshot(), before)
+        staged.unlink()
+        before = self.snapshot()
+        self.invoke()
+        self.assertEqual(self.snapshot(), before)
+
+    def test_staged_hard_link_is_not_an_independent_copy(self):
+        project = self.make_restored_aily()
+        staged = self.entries() / DATABASE_NAME
+        staged.unlink()
+        os.link(self.entries(project / "src") / DATABASE_NAME, staged)
+        before = self.snapshot()
+        self.invoke(chip="ci1302")
+        self.assertEqual(self.snapshot(), before)
+
+    def test_staged_directory_links_never_clean_original_resources(self):
+        project = self.make_aily()
+        for directory in (".temp/sketch", ".temp"):
+            with self.subTest(directory=directory):
+                self.write_source(ENABLED)
+                self.invoke()
+                self.write_source(DISABLED)
+                link = project / directory
+                src = project / "src"
+                link.rename(src)
+                if os.name == "nt":
+                    if not POWERSHELL:
+                        self.skipTest("PowerShell required to create a junction")
+                    subprocess.run([POWERSHELL, "-NoProfile", "-Command",
+                                    "$ErrorActionPreference = 'Stop'; "
+                                    "Set-Location -LiteralPath $env:IR_TEST_PROJECT; "
+                                    "New-Item -ItemType Junction -Path %s -Target src | Out-Null"
+                                    % directory],
+                                   env=dict(os.environ, IR_TEST_PROJECT=str(project)), check=True)
+                else:
+                    link.symlink_to(src, target_is_directory=True)
+                try:
+                    entries = self.entries(src if directory == ".temp/sketch" else src / "sketch")
+                    if os.name == "nt":
+                        self.invoke(chip="ci1302", success=False,
+                                    source=project / ".TEMP/Sketch/sketch.ino")
+                        self.assert_official_database(entries)
+                    self.invoke(chip="ci1302", success=False)
+                    self.assert_official_database(entries)
+                    (entries / MANIFEST_NAME).unlink()
+                    self.invoke(chip="ci1302", success=False)
+                    self.assert_official_database(entries)
+                finally:
+                    if os.name == "nt":
+                        link.rmdir()
+                    else:
+                        link.unlink()
+                    src.rename(link)
+                (self.entries() / DATABASE_NAME).unlink()
 
     def test_zero_disables_and_modified_managed_file_is_preserved(self):
         self.invoke()
@@ -276,12 +408,13 @@ class PrepareDatabaseContract:
                 self.source = self.root / ("invalid case %s" % index) / "sketch.ino"
                 self.write_source(source)
                 output = self.invoke(success=False)
-                self.assertIn("CHIPINTELLI_IR_DATABASE", output)
+                # Windows PowerShell may wrap the error within a macro name.
+                self.assertIn("CHIPINTELLI_IR_DATABASE", "".join(output.split()))
                 self.assertFalse((self.entries() / DATABASE_NAME).exists())
 
     def test_ci1302_enabled_is_rejected_before_creating_resources(self):
         output = self.invoke(success=False, chip="ci1302")
-        self.assertIn("CI1302", output.upper())
+        self.assertIn("CI1302", "".join(output.upper().split()))
         self.assertFalse(self.entries().exists())
 
     def test_destination_hash_and_same_id_conflicts_preserve_user_data(self):

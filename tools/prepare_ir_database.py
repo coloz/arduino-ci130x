@@ -43,7 +43,8 @@ def mask_comments_and_literals(text):
     return pattern.sub(mask, text)
 
 
-def database_enabled(source):
+def database_setting(source):
+    # Keep an omitted declaration distinct from an explicit opt-out.
     text = mask_comments_and_literals(Path(source).read_text(encoding='utf-8-sig'))
     depth = 0
     value = None
@@ -61,16 +62,20 @@ def database_enabled(source):
             if keyword != 'define' or depth or value is not None or not declaration:
                 raise ValueError(GUIDANCE)
             value = declaration.group(1) == '1'
-    return value is True
+    return value
 
 
 def resolve_source(value):
-    source = Path(value)
+    source = Path(value).absolute()
     candidates = [source]
     if not source.suffix:
         candidates.extend([source.with_suffix('.ino'), source.with_suffix('.cpp')])
     for candidate in candidates:
         if candidate.is_file():
+            # Check the lexical staging path before resolve() follows a
+            # junction back into src, even when a managed receipt exists.
+            if candidate.parent.name.lower() == 'sketch' and candidate.parent.parent.name.lower() == '.temp':
+                assert_contained_path(candidate, candidate.parents[2])
             return candidate.resolve()
     raise ValueError('Arduino source file not found. Tried: ' + ', '.join(map(str, candidates)))
 
@@ -113,6 +118,36 @@ def read_managed_manifest(path):
     return True
 
 
+def is_legacy_blockly_copy(source, target):
+    # Some archives omit dotfiles, including the managed receipt. A hash
+    # alone cannot prove ownership. Only exclude a replaceable staged copy
+    # that also has an intact counterpart in the original Blockly project.
+    if source.parts[-3:] != ('.temp', 'sketch', 'sketch.ino') or not target.is_file():
+        return False
+    project = source.parents[2]
+    package = project / 'package.json'
+    abi = project / 'project.abi'
+    original = project / 'src' / target.relative_to(source.parent)
+    if not (package.is_file() and abi.is_file() and original.is_file()):
+        return False
+    for path in (package, abi, original, target):
+        assert_contained_path(path, project)
+    try:
+        metadata = json.loads(package.read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        return False
+    if not (isinstance(metadata, dict) and isinstance(metadata.get('name'), str)
+            and metadata['name'].strip() and metadata.get('type') != 'coder'
+            and metadata.get('arduinoSketch') is not True):
+        return False
+    for path in (original, target):
+        names = [entry.name for entry in path.parent.iterdir()
+                 if re.match(r'^\[0*50000\]', entry.name)]
+        if names != [DATABASE_NAME] or path.stat().st_nlink != 1 or not valid_database(path):
+            return False
+    return not target.samefile(original)
+
+
 def publish_database(database, target, manifest):
     temporary_paths = []
     try:
@@ -148,7 +183,8 @@ def publish_database(database, target, manifest):
 
 def prepare(source, platform_path, chip):
     source = resolve_source(source)
-    enabled = database_enabled(source)
+    setting = database_setting(source)
+    enabled = setting is True
     if enabled and chip.lower() == 'ci1302':
         raise ValueError('CHIPINTELLI_IR_DATABASE=1 requires CI1303/CI1306 (4 MB); '
                          'the CI1302 standard resource layout has insufficient capacity. '
@@ -164,6 +200,13 @@ def prepare(source, platform_path, chip):
     target = entries / DATABASE_NAME
     manifest = entries / MANIFEST_NAME
     if not enabled and not manifest.exists():
+        if is_legacy_blockly_copy(source, target):
+            if setting is False or chip.lower() == 'ci1302':
+                target.unlink()
+                print(f'CI13XX excluded unmarked IR database from staged sketch only: {target}')
+            else:
+                print('CI13XX warning: keeping unmarked IR database in staged sketch. '
+                      'Define CHIPINTELLI_IR_DATABASE 0 to exclude it or 1 to enable it.')
         return enabled
     for filename in (entries, target, manifest):
         assert_contained_path(filename, root)
