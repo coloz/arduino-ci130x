@@ -98,24 +98,32 @@ class PrepareDatabaseContract:
         self.assertFalse((self.source.parent / "src").exists())
         self.assertFalse((self.source.parent / "recursos/cwsl").exists())
 
-    def test_aily_syncs_persistent_and_current_sketch_on_first_build(self):
+    def test_aily_prepares_only_the_staged_sketch_on_first_build(self):
         project = self.make_aily()
         self.invoke()
-        persistent = self.entries(project / "src")
+        self.assertFalse((project / "src").exists())
         current = self.entries()
-        self.assert_official_database(persistent)
         self.assert_official_database(current)
-        self.assertTrue((persistent / MANIFEST_NAME).is_file())
         self.assertTrue((current / MANIFEST_NAME).is_file())
         before = self.snapshot()
         self.invoke()
         self.assertEqual(self.snapshot(), before)
 
-    def test_extensionless_aily_source_resolves_ino_and_syncs_both_paths(self):
+    def test_extensionless_aily_source_resolves_ino_with_existing_src(self):
         project = self.make_aily()
+        persistent = self.entries(project / "src")
+        persistent.mkdir(parents=True)
+        custom = "[123]user data.bin"
+        (persistent / custom).write_bytes(b"keep custom resource")
+        shutil.copytree(persistent, self.entries())
+        before = self.snapshot()
         self.invoke(source=self.source.with_suffix(""))
-        self.assert_official_database(self.entries(project / "src"))
+        self.assertEqual((persistent / custom).read_bytes(), b"keep custom resource")
+        self.assertEqual(before[str((persistent / custom).relative_to(self.root))],
+                         self.snapshot()[str((persistent / custom).relative_to(self.root))])
+        self.assertFalse((persistent / DATABASE_NAME).exists())
         self.assert_official_database(self.entries())
+        self.assertEqual((self.entries() / custom).read_bytes(), b"keep custom resource")
 
     def test_extensionless_source_can_resolve_cpp(self):
         self.source = self.root / "C++ sketch [3]" / "sketch.cpp"
@@ -143,19 +151,24 @@ class PrepareDatabaseContract:
         self.assert_official_database(self.entries())
         self.assertFalse((self.root / "src").exists())
 
-    def test_removing_macro_cleans_only_owned_files_from_both_aily_locations(self):
+    def test_disabling_macro_cleans_staged_legacy_resources_only(self):
         project = self.make_aily()
         self.invoke()
-        directories = [self.entries(project / "src"), self.entries()]
-        for directory in directories:
-            (directory / "[123]user data.bin").write_bytes(b"keep custom resource")
+        current = self.entries()
+        custom = "[123]user data.bin"
+        (current / custom).write_bytes(b"keep custom resource")
+        # Recreate a project whose previous SDK also mirrored these files in src.
+        persistent = self.entries(project / "src")
+        shutil.copytree(current, persistent)
         self.write_source("#include <ChipIntelliIR.h>")
+        before = self.snapshot()
         self.invoke()
-        for directory in directories:
-            self.assertFalse((directory / DATABASE_NAME).exists())
-            self.assertFalse((directory / MANIFEST_NAME).exists())
-            self.assertEqual((directory / "[123]user data.bin").read_bytes(),
-                             b"keep custom resource")
+        expected = {path: value for path, value in before.items()
+                    if path not in {
+                        str((current / DATABASE_NAME).relative_to(self.root)),
+                        str((current / MANIFEST_NAME).relative_to(self.root)),
+                    }}
+        self.assertEqual(self.snapshot(), expected)
 
     def test_zero_disables_and_modified_managed_file_is_preserved(self):
         self.invoke()
@@ -283,15 +296,15 @@ class PrepareDatabaseContract:
                 self.assertEqual(self.snapshot(), before)
                 conflict.unlink()
 
-    def test_aily_checks_both_destinations_before_creating_any_database(self):
+    def test_aily_rejects_conflicts_copied_from_project_sources(self):
         project = self.make_aily()
-        current = self.entries()
-        current.mkdir(parents=True)
-        (current / DATABASE_NAME).write_bytes(b"user incompatible database")
+        persistent = self.entries(project / "src")
+        persistent.mkdir(parents=True)
+        (persistent / DATABASE_NAME).write_bytes(b"user incompatible database")
+        shutil.copytree(persistent, self.entries())
         before = self.snapshot()
         self.invoke(success=False)
         self.assertEqual(self.snapshot(), before)
-        self.assertFalse((self.entries(project / "src") / DATABASE_NAME).exists())
 
     def test_same_id_without_supported_bin_extension_is_rejected(self):
         directory = self.entries()

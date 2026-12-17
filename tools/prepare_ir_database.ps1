@@ -133,77 +133,52 @@ try {
     if ($enabled -and -not (Test-OfficialIRDatabase -Path $database)) {
         throw "Official IR database is missing or fails the 70716-byte/SHA-256 check: $database"
     }
+    # The packager consumes sketch-local resources. For Blockly this is the
+    # staged .temp/sketch tree; the original project remains a build input.
     $sketch = [IO.Path]::GetDirectoryName($sourcePath)
-    $roots = @([pscustomobject]@{ Root = $sketch; Entries = (Join-Path $sketch 'recursos/user_file_entries') })
-    $parent = [IO.Path]::GetDirectoryName($sketch)
-    if ([IO.Path]::GetFileName($sketch) -ceq 'sketch' -and [IO.Path]::GetFileName($parent) -ceq '.temp') {
-        $project = [IO.Path]::GetDirectoryName($parent)
-        $packagePath = Join-Path $project 'package.json'
-        if ((Test-Path -LiteralPath $packagePath -PathType Leaf) -and
-            (Test-Path -LiteralPath (Join-Path $project 'project.abi') -PathType Leaf)) {
-            $isAily = $false
-            try {
-                $package = Get-Content -LiteralPath $packagePath -Raw -Encoding UTF8 | ConvertFrom-Json
-                $nameProperty = $package.PSObject.Properties['name']
-                $isAily = $null -ne $nameProperty -and $nameProperty.Value -is [string] -and -not [string]::IsNullOrWhiteSpace($nameProperty.Value)
-            }
-            catch { $isAily = $false }
-            if ($isAily) {
-                $roots = @([pscustomobject]@{ Root = $project; Entries = (Join-Path $project 'src/recursos/user_file_entries') }) + $roots
-            }
-        }
+    $entries = Join-Path $sketch 'recursos/user_file_entries'
+    $target = Join-Path $entries $databaseName
+    $manifest = Join-Path $entries $manifestName
+    if (-not $enabled -and -not (Test-Path -LiteralPath $manifest)) { return }
+    foreach ($path in @($entries, $target, $manifest)) { Assert-IRPath -Path $path -Root $sketch }
+    if ((Test-Path -LiteralPath $entries) -and -not (Test-Path -LiteralPath $entries -PathType Container)) {
+        throw "IR entries path is not a directory: $entries"
     }
 
-    $plans = @()
-    foreach ($destination in $roots) {
-        $entries = $destination.Entries
-        $target = Join-Path $entries $databaseName
-        $manifest = Join-Path $entries $manifestName
-        if (-not $enabled -and -not (Test-Path -LiteralPath $manifest)) { continue }
-        foreach ($path in @($entries, $target, $manifest)) { Assert-IRPath -Path $path -Root $destination.Root }
-        if ((Test-Path -LiteralPath $entries) -and -not (Test-Path -LiteralPath $entries -PathType Container)) {
-            throw "IR entries path is not a directory: $entries"
-        }
-        $managed = Test-IRManagedManifest -Path $manifest
-        $hasDatabase = $false
+    $managed = Test-IRManagedManifest -Path $manifest
+    if ($enabled) {
         $matchingFiles = 0
-        if ($enabled -and (Test-Path -LiteralPath $entries -PathType Container)) {
+        if (Test-Path -LiteralPath $entries -PathType Container) {
             foreach ($entry in (Get-ChildItem -LiteralPath $entries -Force)) {
                 $id = [regex]::Match($entry.Name, '^\[(\d+)\]')
                 if ($id.Success -and $id.Groups[1].Value.TrimStart('0') -ceq '50000') {
-                    Assert-IRPath -Path $entry.FullName -Root $destination.Root
+                    Assert-IRPath -Path $entry.FullName -Root $sketch
                     if ($entry.Extension -ine '.bin' -or -not (Test-OfficialIRDatabase -Path $entry.FullName)) {
                         throw "IR resource ID 50000 conflicts with the official database; preserving user file: $($entry.FullName)"
                     }
-                    $hasDatabase = $true
                     $matchingFiles++
                 }
             }
             if ($matchingFiles -gt 1) { throw "Duplicate IR resource ID 50000 in $entries; keep one official .bin file." }
         }
-        $plans += [pscustomobject]@{ Target = $target; Manifest = $manifest; Managed = $managed; HasDatabase = $hasDatabase }
+        if ($matchingFiles -eq 1) {
+            Write-Host "CI13XX IR database already present: $entries"
+        }
+        else {
+            [IO.Directory]::CreateDirectory($entries) | Out-Null
+            Publish-IRDatabase -Database $database -Target $target -Manifest $manifest
+            Write-Host "CI13XX optional IR database prepared: $target"
+        }
     }
-    # Preflight both aily destinations before changing either one.
-    foreach ($plan in $plans) {
-        if ($enabled) {
-            if ($plan.HasDatabase) {
-                Write-Host "CI13XX IR database already present: $([IO.Path]::GetDirectoryName($plan.Target))"
-                continue
-            }
-            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($plan.Target)) | Out-Null
-            Publish-IRDatabase -Database $database -Target $plan.Target -Manifest $plan.Manifest
-            Write-Host "CI13XX optional IR database prepared: $($plan.Target)"
+    elseif ($managed) {
+        if (Test-OfficialIRDatabase -Path $target) {
+            Remove-Item -LiteralPath $target -Force
+            Write-Host "CI13XX disabled managed IR database removed: $target"
         }
-        elseif ($plan.Managed) {
-            if (Test-OfficialIRDatabase -Path $plan.Target) {
-                Remove-Item -LiteralPath $plan.Target -Force
-                Write-Host "CI13XX disabled managed IR database removed: $($plan.Target)"
-            }
-            elseif (Test-Path -LiteralPath $plan.Target) {
-                Write-Host "CI13XX modified IR database preserved as user-owned: $($plan.Target)"
-            }
-            Remove-Item -LiteralPath $plan.Manifest -Force
+        elseif (Test-Path -LiteralPath $target) {
+            Write-Host "CI13XX modified IR database preserved as user-owned: $target"
         }
+        Remove-Item -LiteralPath $manifest -Force
     }
 }
 catch {

@@ -99,22 +99,6 @@ def assert_contained_path(path, root):
         raise ValueError(f'IR resource path escapes its project: {path}')
 
 
-def destination_roots(source):
-    sketch = source.parent
-    roots = [(sketch, sketch / 'recursos' / 'user_file_entries')]
-    if sketch.name == 'sketch' and sketch.parent.name == '.temp':
-        project = sketch.parent.parent
-        package_path = project / 'package.json'
-        if package_path.is_file() and (project / 'project.abi').is_file():
-            try:
-                package = json.loads(package_path.read_text(encoding='utf-8-sig'))
-            except (ValueError, OSError):
-                package = None
-            if isinstance(package, dict) and isinstance(package.get('name'), str) and package['name'].strip():
-                roots.insert(0, (project, project / 'src' / 'recursos' / 'user_file_entries'))
-    return roots
-
-
 def read_managed_manifest(path):
     if not path.exists():
         return False
@@ -173,20 +157,23 @@ def prepare(source, platform_path, chip):
     if enabled and not valid_database(database):
         raise ValueError(f'Official IR database is missing or fails the 70716-byte/SHA-256 check: {database}')
 
-    plans = []
-    for root, entries in destination_roots(source):
-        target = entries / DATABASE_NAME
-        manifest = entries / MANIFEST_NAME
-        if not enabled and not manifest.exists():
-            continue
-        assert_contained_path(entries, root)
-        assert_contained_path(target, root)
-        assert_contained_path(manifest, root)
-        if entries.exists() and not entries.is_dir():
-            raise ValueError(f'IR entries path is not a directory: {entries}')
-        managed = read_managed_manifest(manifest)
+    # The packager consumes sketch-local resources. For Blockly this is the
+    # staged .temp/sketch tree; the original project remains a build input.
+    root = source.parent
+    entries = root / 'recursos' / 'user_file_entries'
+    target = entries / DATABASE_NAME
+    manifest = entries / MANIFEST_NAME
+    if not enabled and not manifest.exists():
+        return enabled
+    for filename in (entries, target, manifest):
+        assert_contained_path(filename, root)
+    if entries.exists() and not entries.is_dir():
+        raise ValueError(f'IR entries path is not a directory: {entries}')
+
+    managed = read_managed_manifest(manifest)
+    if enabled:
         matches = []
-        if enabled and entries.is_dir():
+        if entries.is_dir():
             for entry in entries.iterdir():
                 match = re.match(r'^\[(\d+)\]', entry.name)
                 if match and int(match.group(1)) == 50000:
@@ -196,24 +183,19 @@ def prepare(source, platform_path, chip):
                     matches.append(entry)
             if len(matches) > 1:
                 raise ValueError(f'Duplicate IR resource ID 50000 in {entries}; keep one official .bin file.')
-        plans.append((target, manifest, managed, bool(matches)))
-
-    # Validate both aily destinations before changing either one.
-    for target, manifest, managed, has_database in plans:
-        if enabled:
-            if has_database:
-                print(f'CI13XX IR database already present: {target.parent}')
-                continue
-            target.parent.mkdir(parents=True, exist_ok=True)
+        if matches:
+            print(f'CI13XX IR database already present: {entries}')
+        else:
+            entries.mkdir(parents=True, exist_ok=True)
             publish_database(database, target, manifest)
             print(f'CI13XX optional IR database prepared: {target}')
-        elif managed:
-            if valid_database(target):
-                target.unlink()
-                print(f'CI13XX disabled managed IR database removed: {target}')
-            elif target.exists():
-                print(f'CI13XX modified IR database preserved as user-owned: {target}')
-            manifest.unlink()
+    elif managed:
+        if valid_database(target):
+            target.unlink()
+            print(f'CI13XX disabled managed IR database removed: {target}')
+        elif target.exists():
+            print(f'CI13XX modified IR database preserved as user-owned: {target}')
+        manifest.unlink()
     return enabled
 
 

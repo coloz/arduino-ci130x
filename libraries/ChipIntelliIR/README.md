@@ -130,11 +130,10 @@ MyAirSketch/
       [50000]ir_data_2024_08_16.bin
 ```
 
-aily 工程编译时，钩子识别 `<project>/.temp/sketch`，并确认根目录存在有效
-`package.json`（含非空 `name`）和 `project.abi`。同一次构建会同步
-`<project>/src/recursos/user_file_entries/` 与
-`<project>/.temp/sketch/recursos/user_file_entries/`；即使 `src` 尚未创建也支持。
-普通草图只写自身资源目录，不根据父目录名称猜测工程根。
+aily Blockly 工程先把工程资源复制到 `<project>/.temp/sketch/`。钩子在该临时草图的
+`recursos/user_file_entries/` 准备和清理数据库，打包器从同一目录读取。
+旧 SDK 已写入 `src/recursos/user_file_entries/` 的文件仍会随工程资源复制，
+由临时草图里的托管清单识别。普通 Arduino 和 Coder 草图继续使用入口源文件所在目录的资源。
 
 宏解析约定：只读取主草图源文件，接受**单个、顶层、无条件、字面量 `0` 或 `1`**
 定义。允许尾随注释；注释、普通字符串、字符和 C++ raw 字符串中的同名文本均忽略。
@@ -143,7 +142,7 @@ aily 工程编译时，钩子识别 `<project>/.temp/sketch`，并确认根目�
 头文件、其他草图标签页或编译参数中的宏不属于此资源开关的输入；该钩子不模拟完整
 C 预处理器。请把开关放在主 `.ino` 文件的 `#include` 之前。
 
-构建会验证官方源的大小和 SHA-256，并检查两个目标的资源 ID 50000 后才复制。
+构建会验证官方源的大小和 SHA-256，并检查草图中的资源 ID 50000 后才复制。
 同 ID 的现有文件若内容与官方一致则直接使用；内容冲突会报错，不覆盖用户文件。
 自动创建的文件由同目录 `.chipintelli-ir-database.json` 管理，重复构建不重写。
 删除宏或改为 `0` 后，只清理清单所记录且内容仍匹配的自动文件；用户预先放置或

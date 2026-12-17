@@ -50,7 +50,7 @@ Arduino package 的对应 profile 补齐。
 任何自定义、修改过或混合的资源集都不会被覆盖，并会给出兼容性警告。
 
 空调红外工程可在主草图顶层声明 `#define CHIPINTELLI_IR_DATABASE 1`，编译前自动准备
-官方数据库；aily 工程会同步到 `src/recursos/user_file_entries/` 和当前临时草图。
+官方数据库。aily Blockly 工程在当前临时草图的 `recursos/user_file_entries/` 中准备数据库。
 公共条目适用于四种算法配置，CWSL/CWSL+AEC 还会叠加 `recursos/cwsl/user_file_entries/`
 中的专用条目；同 ID 内容不同则停止构建。设为 `0` 或删除宏会清理工具创建且未修改的数据库，
 保留用户资源。Raw/NEC 无需启用；空调数据库要求 CI1303/CI1306。
