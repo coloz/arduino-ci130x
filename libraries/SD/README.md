@@ -42,6 +42,7 @@ void setup() {
   if (file) {
     file.println("hello CI130X");
     file.close();
+    if (file.getWriteError()) Serial.println("SD write failed");
   }
 
   // Close the volume and release the software-SPI resource and all SD pins.
@@ -69,7 +70,9 @@ SPI 整缓冲区热路径，并默认每 64 字节协作式让出一次 CPU，�
 
 ## 限制
 
-- 仅支持 FAT16/FAT32 和 8.3 短文件名，不支持 exFAT 与长文件名。
+- 仅支持 FAT16/FAT32 和 8.3 短文件名。每级名称最多 8 字符，可选扩展名为
+  1 到 3 字符。空路径、末尾裸点、冒号、非法字符和超长名称会使整个操作失败。
+  路径末尾的 `/` 表示目录，`remove("file.txt/")` 不会删除普通文件。
 - GPIO software SPI 无 DMA，吞吐量显著低于硬件 SPI/SDIO。
 - 默认 PA2/PA3 在 CI1302/CI1303 上也用于 `Wire`/`Serial1`，不能同时使用。
 - 默认四根 SPI 信号位于 IIS 引脚组；若更改原厂 SDK profile 启用相应 IIS
@@ -77,8 +80,12 @@ SPI 整缓冲区热路径，并默认每 64 字节协作式让出一次 CPU，�
 - `SD`/`File` 操作使用文件系统互斥锁串行化，SPI transaction 使用独立的总线
   互斥锁；多个 FreeRTOS task 可以安全调用这些 API，但同一个 `File` 对象仍不应
   在一个 task 关闭的同时被另一个 task 使用。
-- `SD.end()` 会关闭卷并释放 software SPI、SCK/MISO/MOSI/SS 和自定义 CS；再次
-  使用前必须重新调用 `SD.begin()`。
+- 换卡前先对每个文件调用 `close()` 并检查 `getWriteError()`。若要在写失败后
+  保留重试机会，可先调用 `flush()` 并检查错误。`SD.end()` 和再次 `SD.begin()`
+  都会使旧文件句柄失效并丢弃未同步的缓存，避免将旧数据写入新卡。旧句柄仍需
+  调用 `close()` 释放内存。`SD.end()` 会释放 software SPI 和 SD 引脚。
+- 底层只有一份扇区缓存，同一时间只支持一个挂载卷。使用独立的 `SdVolume`
+  前请先调用 `SD.end()`，避免在 `SD` 使用期间重新初始化底层卷。
 
 `CardInfo` 示例可用于区分接线、卡初始化和 FAT 分区问题，其余示例展示常用的
 文件与目录操作。

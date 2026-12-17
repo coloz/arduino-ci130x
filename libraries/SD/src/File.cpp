@@ -126,7 +126,7 @@ int File::read(void *buf, uint16_t nbyte) {
 int File::available() {
   SDLib::detail::FileSystemLock lock;
   if (!lock.locked()) return 0;
-  if (! _file) {
+  if (!_file || !_file->isOpen()) {
     return 0;
   }
 
@@ -137,9 +137,8 @@ int File::available() {
 
 void File::flush() {
   SDLib::detail::FileSystemLock lock;
-  if (!lock.locked()) return;
-  if (_file) {
-    _file->sync();
+  if (!lock.locked() || (_file && !_file->sync())) {
+    setWriteError();
   }
 }
 
@@ -156,7 +155,7 @@ bool File::seek(uint32_t pos) {
 uint32_t File::position() {
   SDLib::detail::FileSystemLock lock;
   if (!lock.locked()) return static_cast<uint32_t>(-1);
-  if (! _file) {
+  if (!_file || !_file->isOpen()) {
     return -1;
   }
   return _file->curPosition();
@@ -165,7 +164,7 @@ uint32_t File::position() {
 uint32_t File::size() {
   SDLib::detail::FileSystemLock lock;
   if (!lock.locked()) return 0;
-  if (! _file) {
+  if (!_file || !_file->isOpen()) {
     return 0;
   }
   return _file->fileSize();
@@ -173,9 +172,12 @@ uint32_t File::size() {
 
 void File::close() {
   SDLib::detail::FileSystemLock lock;
-  if (!lock.locked()) return;
+  if (!lock.locked()) {
+    setWriteError();
+    return;
+  }
   if (_file) {
-    _file->close();
+    if (!_file->close()) setWriteError();
     free(_file);
     _file = 0;
 

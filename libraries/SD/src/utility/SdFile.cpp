@@ -103,7 +103,7 @@ uint8_t SdFile::close(void) {
 */
 uint8_t SdFile::contiguousRange(uint32_t* bgnBlock, uint32_t* endBlock) {
   // error if no blocks
-  if (firstCluster_ == 0) {
+  if (!isOpen() || firstCluster_ == 0) {
     return false;
   }
 
@@ -454,8 +454,7 @@ uint8_t SdFile::open(SdFile* dirFile, const char* fileName, uint8_t oflag) {
   uint8_t dname[11];
   dir_t* p;
 
-  // error if already open
-  if (isOpen()) {
+  if (isOpen() || !dirFile || !dirFile->isDir()) {
     return false;
   }
 
@@ -568,8 +567,7 @@ uint8_t SdFile::open(SdFile* dirFile, const char* fileName, uint8_t oflag) {
 
 */
 uint8_t SdFile::open(SdFile* dirFile, uint16_t index, uint8_t oflag) {
-  // error if already open
-  if (isOpen()) {
+  if (isOpen() || !dirFile || !dirFile->isDir()) {
     return false;
   }
 
@@ -631,6 +629,7 @@ uint8_t SdFile::openCachedEntry(uint8_t dirIndex, uint8_t oflag) {
   } else {
     return false;
   }
+  mount_ = SdVolume::generation_;
   // save open flags for read/write
   flags_ = oflag & (O_ACCMODE | O_SYNC | O_APPEND);
 
@@ -666,16 +665,17 @@ uint8_t SdFile::openRoot(SdVolume* vol) {
     firstCluster_ = 0;
     fileSize_ = 32 * vol->rootDirEntryCount();
   } else if (vol->fatType() == 32) {
-    type_ = FAT_FILE_TYPE_ROOT32;
     firstCluster_ = vol->rootDirStart();
     if (!vol->chainSize(firstCluster_, &fileSize_)) {
       return false;
     }
+    type_ = FAT_FILE_TYPE_ROOT32;
   } else {
     // volume is not initialized or FAT12
     return false;
   }
   vol_ = vol;
+  mount_ = SdVolume::generation_;
   // read only
   flags_ = O_READ;
 

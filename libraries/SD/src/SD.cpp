@@ -56,83 +56,67 @@
 
 namespace SDLib {
 
-// Used by `getNextPathComponent`
-#define MAX_COMPONENT_LEN 12
-#define PATH_COMPONENT_BUFFER_LEN (MAX_COMPONENT_LEN + 1)
-// BASENAME:char(8) + '.':char(1) + EXT:char(3) = 12 (a.k.a short 8.3 name)
-// And an extra space for '\0' for path buffer
+  static const size_t kComponentBufferSize = 8 + 1 + 3 + 1; // NAME.EXT and NUL
 
-  bool getNextPathComponent(const char *path, unsigned int *p_offset,
-                            char *buffer) {
-    /*
+  static const char *skipSeparators(const char *path) {
+    while (*path == '/') ++path;
+    return path;
+  }
 
-      Parse individual path components from a path.
-
-        e.g. after repeated calls '/foo/bar/baz' will be split
-             into 'foo', 'bar', 'baz'.
-
-      This is similar to `strtok()` but copies the component into the
-      supplied buffer rather than modifying the original string.
-
-
-      `buffer` needs to be PATH_COMPONENT_BUFFER_LEN in size.
-
-      `p_offset` needs to point to an integer of the offset at
-      which the previous path component finished.
-
-      Returns `true` if more components remain.
-
-      Returns `false` if this is the last component.
-        (This means path ended with 'foo' or 'foo/'.)
-
-    */
-
-    // TODO: Have buffer local to this function, so we know it's the
-    //       correct length?
-
-    int bufferOffset = 0;
-
-    int offset = *p_offset;
-
-    // Skip root or other separator
-    if (path[offset] == '/') {
-      offset++;
+  // Return the separator or NUL following a complete 8.3 component. Never
+  // split an overlong name into an unrelated directory and a second name.
+  static const char *readComponent(const char *path, char *name = nullptr) {
+    const char *start = path;
+    bool extension = false;
+    uint8_t length = 0;
+    while (*path && *path != '/') {
+      const uint8_t c = *path++;
+      if (c == '.') {
+        if (extension || !length) return nullptr;
+        extension = true;
+        length = 0;
+      } else {
+        // Match SdFile::make83Name, also excluding the drive separator.
+        if (c < 0x21 || c > 0x7E || strchr("|<>^+=?:[];,*\"\\", c)) {
+          return nullptr;
+        }
+        if (++length > (extension ? 3 : 8)) return nullptr;
+      }
     }
-
-    // Copy the next next path segment
-    while (bufferOffset < MAX_COMPONENT_LEN
-           && (path[offset] != '/')
-           && (path[offset] != '\0')) {
-      buffer[bufferOffset++] = path[offset++];
+    if (!length) return nullptr; // Empty name or trailing dot aliases.
+    if (name) {
+      memcpy(name, start, path - start);
+      name[path - start] = '\0';
     }
+    return path;
+  }
 
-    buffer[bufferOffset] = '\0';
-
-    // Skip trailing separator so we can determine if this
-    // is the last component in the path or not.
-    if (path[offset] == '/') {
-      offset++;
+  // Validate the entire path before mkdir can create even its first parent.
+  // A slash-only path denotes the root, whereas an empty input is invalid.
+  static const char *validatedPath(const char *path) {
+    if (!path || !*path) return nullptr;
+    path = skipSeparators(path);
+    const char *next = path;
+    while (*next) {
+      const char *end = readComponent(next);
+      if (!end) return nullptr;
+      next = skipSeparators(end);
     }
-
-    *p_offset = offset;
-
-    return (path[offset] != '\0');
+    return path;
   }
 
 
 
-  bool walkPath(const char *filepath, SdFile& parentDir,
-                bool(*callback)(SdFile& parentDir,
-                                const char *filePathComponent,
-                                bool isLastComponent,
-                                void *object),
-                void *object = NULL) {
+  static bool walkPath(const char *filepath, SdFile& parentDir,
+                       bool (*callback)(SdFile& parentDir,
+                                        const char *filePathComponent,
+                                        bool isLastComponent,
+                                        bool followedBySlash)) {
     /*
 
        When given a file path (and parent directory--normally root),
        this function traverses the directories in the path and at each
-       level calls the supplied callback function while also providing
-       the supplied object for context if required.
+       level calls the supplied callback function.
 
          e.g. given the path '/foo/bar/baz'
               the callback would be called at the equivalent of
@@ -156,12 +140,14 @@ namespace SDLib {
     */
 
 
+    if (!parentDir.isOpen()) return false;
+    filepath = validatedPath(filepath);
+    if (!filepath || !*filepath) return false;
+
     SdFile subfile1;
     SdFile subfile2;
 
-    char buffer[PATH_COMPONENT_BUFFER_LEN];
-
-    unsigned int offset = 0;
+    char buffer[kComponentBufferSize];
 
     SdFile *p_parent;
     SdFile *p_child;
@@ -174,9 +160,11 @@ namespace SDLib {
 
     while (true) {
 
-      bool moreComponents = getNextPathComponent(filepath, &offset, buffer);
-
-      bool shouldContinue = callback((*p_parent), buffer, !moreComponents, object);
+      const char *end = readComponent(filepath, buffer);
+      if (end) filepath = skipSeparators(end);
+      const bool moreComponents = *filepath != '\0';
+      const bool shouldContinue = end &&
+          callback(*p_parent, buffer, !moreComponents, *end == '/');
 
       if (!shouldContinue) {
         // TODO: Don't repeat this code?
@@ -201,7 +189,7 @@ namespace SDLib {
       }
 
       // Handle case when it doesn't exist and we can't continue...
-      if (exists) {
+      if (exists && p_child->isDir()) {
         // We alternate between two file handles as we go down
         // the path.
         if (p_parent == &parentDir) {
@@ -231,13 +219,12 @@ namespace SDLib {
 
      Each callback is supplied with a parent directory handle,
      character string with the name of the current file path component,
-     a flag indicating if this component is the last in the path and
-     a pointer to an arbitrary object used for context.
+      whether it is the last component and whether a slash follows it.
 
   */
 
-  bool callback_pathExists(SdFile& parentDir, const char *filePathComponent,
-                           bool /* isLastComponent */, void * /* object */) {
+  static bool callback_pathExists(SdFile& parentDir, const char *filePathComponent,
+                                  bool /* isLastComponent */, bool followedBySlash) {
     /*
 
       Callback used to determine if a file/directory exists in parent
@@ -251,6 +238,7 @@ namespace SDLib {
     bool exists = child.open(parentDir, filePathComponent, O_RDONLY);
 
     if (exists) {
+      if (followedBySlash && !child.isDir()) exists = false;
       child.close();
     }
 
@@ -259,8 +247,8 @@ namespace SDLib {
 
 
 
-  bool callback_makeDirPath(SdFile& parentDir, const char *filePathComponent,
-                            bool isLastComponent, void *object) {
+  static bool callback_makeDirPath(SdFile& parentDir, const char *filePathComponent,
+                                   bool /* isLastComponent */, bool /* followedBySlash */) {
     /*
 
       Callback used to create a directory in the parent directory if
@@ -269,15 +257,13 @@ namespace SDLib {
       Returns true if a directory was created or it already existed.
 
     */
-    bool result = false;
     SdFile child;
-
-    result = callback_pathExists(parentDir, filePathComponent, isLastComponent, object);
-    if (!result) {
-      result = child.makeDir(parentDir, filePathComponent);
+    if (child.open(parentDir, filePathComponent, O_RDONLY)) {
+      const bool directory = child.isDir();
+      child.close();
+      return directory;
     }
-
-    return result;
+    return child.makeDir(parentDir, filePathComponent);
   }
 
 
@@ -314,16 +300,16 @@ namespace SDLib {
 
 
 
-  bool callback_remove(SdFile& parentDir, const char *filePathComponent,
-                       bool isLastComponent, void * /* object */) {
+  static bool callback_remove(SdFile& parentDir, const char *filePathComponent,
+                              bool isLastComponent, bool followedBySlash) {
     if (isLastComponent) {
-      return SdFile::remove(parentDir, filePathComponent);
+      return !followedBySlash && SdFile::remove(parentDir, filePathComponent);
     }
     return true;
   }
 
-  bool callback_rmdir(SdFile& parentDir, const char *filePathComponent,
-                      bool isLastComponent, void * /* object */) {
+  static bool callback_rmdir(SdFile& parentDir, const char *filePathComponent,
+                             bool isLastComponent, bool /* followedBySlash */) {
     if (isLastComponent) {
       SdFile f;
       if (!f.open(parentDir, filePathComponent, O_READ)) {
@@ -340,13 +326,18 @@ namespace SDLib {
 
 
 
+  void SDClass::unmount() {
+    // root.close() would sync unrelated dirty blocks to a replacement card.
+    if (root.isOpen()) {
+      volume.end();
+      card.end();
+    }
+  }
+
   bool SDClass::begin(uint8_t csPin) {
     detail::FileSystemLock lock;
     if (!lock.locked()) return false;
-    if (root.isOpen()) {
-      root.close();
-      card.end();
-    }
+    unmount();
 
     /*
 
@@ -359,6 +350,7 @@ namespace SDLib {
                              volume.init(card) &&
                              root.openRoot(volume);
     if (!initialized) {
+      volume.end();
       card.end();
     }
     return initialized;
@@ -367,16 +359,14 @@ namespace SDLib {
   bool SDClass::begin(uint32_t clock, uint8_t csPin) {
     detail::FileSystemLock lock;
     if (!lock.locked()) return false;
-    if (root.isOpen()) {
-      root.close();
-      card.end();
-    }
+    unmount();
 
     const bool initialized = card.init(SPI_HALF_SPEED, csPin) &&
                              card.setSpiClock(clock) &&
                              volume.init(card) &&
                              root.openRoot(volume);
     if (!initialized) {
+      volume.end();
       card.end();
     }
     return initialized;
@@ -386,10 +376,7 @@ namespace SDLib {
                       uint8_t csPin) {
     detail::FileSystemLock lock;
     if (!lock.locked()) return false;
-    if (root.isOpen()) {
-      root.close();
-      card.end();
-    }
+    unmount();
 
     // Route the SPI bus before Sd2Card starts the protocol. Sd2Card::init()
     // keeps an already configured bus instead of restoring variant defaults.
@@ -401,6 +388,7 @@ namespace SDLib {
                              volume.init(card) &&
                              root.openRoot(volume);
     if (!initialized) {
+      volume.end();
       card.end();
     }
     return initialized;
@@ -410,8 +398,7 @@ namespace SDLib {
   void SDClass::end() {
     detail::FileSystemLock lock;
     if (!lock.locked()) return;
-    root.close();
-    card.end();
+    unmount();
   }
 
   // this little helper is used to traverse paths
@@ -420,7 +407,7 @@ namespace SDLib {
     SdFile d1;
     SdFile d2;
 
-    d1.openRoot(volume); // start with the mostparent, root!
+    if (!d1.openRoot(volume)) return SdFile();
 
     // we'll use the pointers to swap between the two objects
     SdFile *parent = &d1;
@@ -428,36 +415,16 @@ namespace SDLib {
 
     const char *origpath = filepath;
 
-    while (strchr(filepath, '/')) {
+    while (*filepath) {
+      char subdirname[kComponentBufferSize];
+      const char *end = readComponent(filepath, subdirname);
+      if (!end) return SdFile();
+      if (!*end) break; // Final name without a trailing slash.
 
-      // get rid of leading /'s
-      if (filepath[0] == '/') {
-        filepath++;
-        continue;
-      }
-
-      if (! strchr(filepath, '/')) {
-        // it was in the root directory, so leave now
-        break;
-      }
-
-      // extract just the name of the next subdirectory
-      uint8_t idx = strchr(filepath, '/') - filepath;
-      if (idx > 12) {
-        idx = 12;  // don't let them specify long names
-      }
-      char subdirname[13];
-      strncpy(subdirname, filepath, idx);
-      subdirname[idx] = 0;
-
-      // close the subdir (we reuse them) if open
-      subdir->close();
-      if (! subdir->open(parent, subdirname, O_READ)) {
-        // failed to open one of the subdirectories
+      if (!subdir->open(parent, subdirname, O_READ) || !subdir->isDir()) {
         return SdFile();
       }
-      // move forward to the next subdirectory
-      filepath += idx;
+      filepath = skipSeparators(end);
 
       // we reuse the objects, close it.
       parent->close();
@@ -476,7 +443,9 @@ namespace SDLib {
 
   File SDClass::open(const char *filepath, uint8_t mode) {
     detail::FileSystemLock lock;
-    if (!lock.locked()) return File();
+    if (!lock.locked() || !root.isOpen()) return File();
+    filepath = validatedPath(filepath);
+    if (!filepath) return File();
     /*
 
        Open the supplied file path for reading or writing.
@@ -504,7 +473,7 @@ namespace SDLib {
 
     // do the interactive search
     SdFile parentdir = getParentDir(filepath, &pathidx);
-    // no more subdirs!
+    if (!parentdir.isOpen()) return File();
 
     filepath += pathidx;
 
@@ -515,11 +484,6 @@ namespace SDLib {
 
     // Open the file itself
     SdFile file;
-
-    // failed to open a subdir!
-    if (!parentdir.isOpen()) {
-      return File();
-    }
 
     if (! file.open(parentdir, filepath, mode)) {
       return File();
@@ -588,6 +552,9 @@ namespace SDLib {
        Returns true if the supplied file path exists.
 
     */
+    if (filepath && *filepath == '/' && !*skipSeparators(filepath)) {
+      return root.isOpen();
+    }
     return walkPath(filepath, root, callback_pathExists);
   }
 
