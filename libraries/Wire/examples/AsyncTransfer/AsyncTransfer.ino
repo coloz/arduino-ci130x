@@ -3,10 +3,8 @@
 constexpr uint8_t kAddress = 0x40;
 uint8_t requestRegister = 0x00;
 uint8_t response[2];
-volatile bool requestPending;
 
 void transferDone(uint8_t status, size_t transferred, void *) {
-  requestPending = false;
   Serial.print("Wire status: ");
   Serial.print(status);
   Serial.print(", bytes: ");
@@ -28,11 +26,12 @@ void setup() {
 }
 
 void loop() {
-  if (!requestPending) {
-    requestPending = Wire.transferAsync(
+  // A full event queue can drop the callback. The driver still releases
+  // the controller, so a later loop iteration can try again.
+  if (!Wire.transferBusy()) {
+    if (!Wire.transferAsync(
         kAddress, &requestRegister, 1, response, sizeof(response), true,
-        transferDone);
-    if (!requestPending) {
+        transferDone)) {
       Serial.print("start failed: ");
       Serial.println(Wire.lastError());
     }

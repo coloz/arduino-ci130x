@@ -122,6 +122,7 @@ TwoWire::TwoWire()
       _pendingReceiveGeneration(0U),
       _callbackDrops(0U),
       _masterState(MasterState::Idle),
+      _reservation(Reservation::None),
       _masterActive(false),
       _masterCompletionPending(false),
       _masterResult(0U),
@@ -377,29 +378,33 @@ bool TwoWire::recoverBus() {
 uint32_t TwoWire::recoveryCount() const { return _recoveryCount; }
 
 bool TwoWire::transferBusy() const {
-  return _masterActive || _masterCompletionPending;
+  return _reservation != Reservation::None || _masterActive ||
+         _masterCompletionPending;
 }
 
 bool TwoWire::startMasterTransfer(
     uint8_t address, const uint8_t *writeData, size_t writeSize,
     size_t readSize, bool sendStop, TransferCallback callback, void *context,
-    void *waiter) {
-  if (_mode == Mode::Stopped && !begin()) return false;
-  if (_mode != Mode::Master || transferBusy() || _transmitting ||
+    void *waiter, uint8_t *asyncReadData) {
+  // Reserve before touching the shared timer. Allocation, bus recovery and
+  // timer queue operations must all run outside the critical section.
+  taskENTER_CRITICAL();
+  if (_mode == Mode::Slave || transferBusy() || _transmitting ||
       address > 0x7fU || writeSize > I2C_BUFFER_LENGTH ||
       readSize > I2C_BUFFER_LENGTH ||
       (writeSize != 0U && writeData == nullptr) ||
       (writeSize == 0U && readSize == 0U && !sendStop)) {
     _lastError = kErrorBusy;
+    taskEXIT_CRITICAL();
     return false;
   }
+  _reservation = Reservation::Starting;
+  taskEXIT_CRITICAL();
 
-  if (!_busHeld && (registers()->status & kStatusBusy) != 0U &&
-      !recoverBus()) {
+  if ((_mode == Mode::Stopped && !begin()) ||
+      (!_busHeld && (registers()->status & kStatusBusy) != 0U && !recoverBus())) {
+    _reservation = Reservation::None;
     return false;
-  }
-  if (writeSize != 0U && writeData != _txBuffer) {
-    memcpy(_txBuffer, writeData, writeSize);
   }
   if (callback != nullptr) {
     TickType_t timeoutTicks = static_cast<TickType_t>(
@@ -412,14 +417,29 @@ bool TwoWire::startMasterTransfer(
                                           pdFALSE, nullptr,
                                           masterTimeoutTimer);
     }
+    _reservation = Reservation::ArmingTimer;
     if (s_masterTimeoutTimer == nullptr ||
         xTimerChangePeriod(s_masterTimeoutTimer, timeoutTicks, 0U) != pdPASS) {
       _lastError = kErrorQueueFull;
+      _reservation = Reservation::None;
       return false;
     }
   }
 
   taskENTER_CRITICAL();
+  // Do not issue START if the one-shot timer already expired while this
+  // task was descheduled. No callback or destination has been accepted yet.
+  const bool expired = _reservation == Reservation::Expired;
+  _reservation = Reservation::None;
+  if (expired || _mode != Mode::Master) {
+    if (expired) _timeoutFlag = true;
+    _lastError = expired ? kErrorTimeout : kErrorBusy;
+    taskEXIT_CRITICAL();
+    return false;
+  }
+  if (writeSize != 0U && writeData != _txBuffer) {
+    memcpy(_txBuffer, writeData, writeSize);
+  }
   uint32_t generation = _masterGeneration + 1U;
   if (generation == 0U) generation = 1U;
   _masterGeneration = generation;
@@ -429,6 +449,7 @@ bool TwoWire::startMasterTransfer(
   _masterRxLength = 0U;
   _masterRxTarget = readSize;
   _masterSendStop = sendStop;
+  _asyncReadData = asyncReadData;
   _masterCallback = callback;
   _masterCallbackContext = context;
   _masterWaiter = waiter;
@@ -438,13 +459,13 @@ bool TwoWire::startMasterTransfer(
   const bool readOnly = writeSize == 0U && readSize != 0U;
   _masterState = readOnly ? MasterState::AddressRead
                           : MasterState::AddressWrite;
-  taskEXIT_CRITICAL();
 
   IicRegisters *const reg = registers();
   reg->interruptClear = kInterruptClearAll;
   reg->transmitData = (static_cast<uint32_t>(address) << 1U) |
                       (readOnly ? 1U : 0U);
   reg->command = kCommandStart | kCommandTransfer;
+  taskEXIT_CRITICAL();
   return true;
 }
 
@@ -458,6 +479,13 @@ void TwoWire::issueReadFromIsr() {
 void TwoWire::issueStopFromIsr() {
   _masterState = MasterState::Stop;
   registers()->command = kCommandStop | kCommandTransfer;
+}
+
+void TwoWire::clearMasterCallback() {
+  _masterCompletionPending = false;
+  _masterCallback = nullptr;
+  _masterCallbackContext = nullptr;
+  _asyncReadData = nullptr;
 }
 
 void TwoWire::finishMasterFromIsr(uint8_t result, bool busHeld) {
@@ -480,9 +508,7 @@ void TwoWire::finishMasterFromIsr(uint8_t result, bool busHeld) {
     _masterCompletionPending = true;
     if (!chipintelli_arduino_post_event_from_isr(
             masterEvent, this, _masterGeneration)) {
-      _masterCompletionPending = false;
-      _masterCallback = nullptr;
-      _asyncReadData = nullptr;
+      clearMasterCallback();
       ++_callbackDrops;
       _lastError = kErrorQueueFull;
     }
@@ -491,11 +517,16 @@ void TwoWire::finishMasterFromIsr(uint8_t result, bool busHeld) {
 }
 
 void TwoWire::handleMasterTimeout() {
-  eclic_irq_disable(IIC0_IRQn);
+  taskENTER_CRITICAL();
+  if (_reservation == Reservation::ArmingTimer) {
+    _reservation = Reservation::Expired;
+  }
   if (!_masterActive || _masterCallback == nullptr) {
-    eclic_irq_enable(IIC0_IRQn);
+    taskEXIT_CRITICAL();
     return;
   }
+  const uint32_t generation = _masterGeneration;
+  eclic_irq_disable(IIC0_IRQn);
   registers()->command = kCommandStop | kCommandTransfer;
   registers()->interruptClear = kInterruptClearAll;
   _timeoutFlag = true;
@@ -505,17 +536,19 @@ void TwoWire::handleMasterTimeout() {
   _masterActive = false;
   _busHeld = false;
   _masterCompletionPending = true;
-  if (!chipintelli_arduino_post_event(masterEvent, this,
-                                       _masterGeneration)) {
-    _masterCompletionPending = false;
-    _masterCallback = nullptr;
-    _masterCallbackContext = nullptr;
-    _asyncReadData = nullptr;
-    ++_callbackDrops;
-    _lastError = kErrorQueueFull;
-  }
   eclic_clear_pending(IIC0_IRQn);
   eclic_irq_enable(IIC0_IRQn);
+  taskEXIT_CRITICAL();
+
+  if (!chipintelli_arduino_post_event(masterEvent, this, generation)) {
+    taskENTER_CRITICAL();
+    if (_masterCompletionPending && _masterGeneration == generation) {
+      clearMasterCallback();
+      ++_callbackDrops;
+      _lastError = kErrorQueueFull;
+    }
+    taskEXIT_CRITICAL();
+  }
 }
 
 bool TwoWire::handleMasterInterrupt() {
@@ -665,36 +698,38 @@ bool TwoWire::waitMasterTransfer() {
 void TwoWire::masterEvent(void *context, uint32_t generation) {
   TwoWire *wire = static_cast<TwoWire *>(context);
   if (wire == nullptr) return;
-
-  TransferCallback callback = nullptr;
-  void *callbackContext = nullptr;
-  uint8_t *destination = nullptr;
-  size_t received = 0U;
-  size_t transferred = 0U;
-  uint8_t result = kErrorOther;
   taskENTER_CRITICAL();
-  if (wire->_masterCompletionPending &&
-      wire->_masterGeneration == generation) {
-    callback = wire->_masterCallback;
-    callbackContext = wire->_masterCallbackContext;
-    destination = wire->_asyncReadData;
-    received = wire->_masterRxLength;
-    transferred = received != 0U ? received : wire->_masterTxIndex;
-    result = wire->_masterResult;
-    wire->_masterCompletionPending = false;
-    wire->_masterCallback = nullptr;
-    wire->_masterCallbackContext = nullptr;
-    wire->_asyncReadData = nullptr;
+  if (!wire->_masterCompletionPending || wire->_masterGeneration != generation) {
+    taskEXIT_CRITICAL();
+    return;
   }
-  taskEXIT_CRITICAL();
-
-  if (destination != nullptr && received != 0U) {
-    memcpy(destination, wire->_rxBuffer, received);
-  }
+  const uint8_t result = wire->_masterResult;
   if (result == kErrorTimeout && wire->_resetOnTimeout) {
+    // Cancellation can discard this event but must not let the next transfer
+    // start while recoverBus() is still reconfiguring the controller.
+    wire->_reservation = Reservation::Recovering;
+    taskEXIT_CRITICAL();
     (void)wire->recoverBus();
+    taskENTER_CRITICAL();
+    wire->_reservation = Reservation::None;
+    if (!wire->_masterCompletionPending || wire->_masterGeneration != generation) {
+      taskEXIT_CRITICAL();
+      return;
+    }
     wire->_lastError = result;
   }
+  const TransferCallback callback = wire->_masterCallback;
+  void *const callbackContext = wire->_masterCallbackContext;
+  const size_t received = wire->_masterRxLength;
+  const size_t transferred = received != 0U ? received : wire->_masterTxIndex;
+  // Deliver the data before releasing the buffers. The callback itself may
+  // submit the next transfer, so call it only after leaving the critical section.
+  if (wire->_asyncReadData != nullptr && received != 0U) {
+    memcpy(wire->_asyncReadData, wire->_rxBuffer, received);
+  }
+  wire->clearMasterCallback();
+  taskEXIT_CRITICAL();
+
   if (callback != nullptr) callback(result, transferred, callbackContext);
 }
 
@@ -707,39 +742,46 @@ bool TwoWire::transferAsync(
     _lastError = kErrorOther;
     return false;
   }
-  _asyncReadData = readData;
-  if (!startMasterTransfer(address, writeData, writeSize, readSize, sendStop,
-                           callback, context, nullptr)) {
-    _asyncReadData = nullptr;
-    return false;
-  }
-  return true;
+  return startMasterTransfer(address, writeData, writeSize, readSize, sendStop,
+                             callback, context, nullptr, readData);
 }
 
 bool TwoWire::cancelTransfer() {
-  if (!_masterActive && !_masterCompletionPending && !_busHeld) return true;
-  eclic_irq_disable(IIC0_IRQn);
+  taskENTER_CRITICAL();
+  const bool recovering = _reservation == Reservation::Recovering;
+  if (!recovering && _reservation != Reservation::None) {
+    _lastError = kErrorBusy;
+    taskEXIT_CRITICAL();
+    return false;
+  }
+  if (!_masterActive && !_masterCompletionPending && !_busHeld) {
+    taskEXIT_CRITICAL();
+    return true;
+  }
+  if (!recovering) {
+    _reservation = Reservation::Cancelling;
+    eclic_irq_disable(IIC0_IRQn);
+  }
+  _masterActive = false;
+  _masterState = MasterState::Idle;
+  _masterWaiter = nullptr;
+  clearMasterCallback();
+  ++_masterGeneration;
+  _busHeld = false;
+  taskEXIT_CRITICAL();
+  if (recovering) return true;  // The recovery task already owns the reset.
+
   if (s_masterTimeoutTimer != nullptr &&
       xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
     (void)xTimerStop(s_masterTimeoutTimer, 0U);
   }
   registers()->command = kCommandStop | kCommandTransfer;
   registers()->interruptClear = kInterruptClearAll;
-  taskENTER_CRITICAL();
-  _masterActive = false;
-  _masterCompletionPending = false;
-  _masterState = MasterState::Idle;
-  _masterWaiter = nullptr;
-  _masterCallback = nullptr;
-  _masterCallbackContext = nullptr;
-  _asyncReadData = nullptr;
-  ++_masterGeneration;
-  _busHeld = false;
-  taskEXIT_CRITICAL();
   eclic_clear_pending(IIC0_IRQn);
   eclic_irq_enable(IIC0_IRQn);
   resetController();
   _lastError = kErrorOther;
+  _reservation = Reservation::None;
   return true;
 }
 
