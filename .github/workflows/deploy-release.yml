@@ -70,6 +70,7 @@ jobs:
           set -euo pipefail
           pwsh -NoProfile -File tools/tests/test_gpio_pinmux.ps1 -Cxx g++
           python3 tools/tests/test_hardware_serial_rx.py
+          python3 -B tools/tests/test_peripheral_integrity.py
           python3 -B tools/tests/test_prepare_ir_database.py
           python3 -B tools/tests/test_user_file_overlays.py
           python3 -B tools/tests/test_asr_only_voice.py
