@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -18,15 +19,16 @@ POWERSHELL = shutil.which('powershell') or shutil.which('pwsh')
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(TOOLS))
 from generate_asr_only_voice import build_asr_only_voice
-from postbuild import stage_asr_only_voice
+from postbuild import should_use_asr_only_voice
 sys.path.pop(0)
 
 
 FULL = (RESOURCES / 'voice.bin').read_bytes()
 COMPACT = (RESOURCES / 'voice_asr_only.bin').read_bytes()
 SOURCE = '#define WAKEWORD1 1 //智能管家\n#include <ChipIntelliASR.h>\n'
-# All three symbols are present in a real ASR-only build.
+# Pure recognition already links the queue sender and the ISR variant.
 SYMBOLS = ('1ff535ae T ci_flash_data_info_init\r\n1ff54532 T audio_play_init\r\n'
+           '1ff54600 T audio_play_queue_send\r\n1ff54612 T audio_play_event_group_set_bits_isr\r\n'
            '1ff566aa T prompt_player_enable\r\n')
 # Opaque fixtures with the partition lengths from issue 9.
 ASR = {'asr.bin': bytes(7761), 'dnn.bin': bytes(1099831), 'user_file.bin': bytes(550985)}
@@ -44,8 +46,9 @@ def scenarios():
                   asr_request=request, files=files)
 
     def case(name, expected=False, chip='ci1302', algorithm='aec', source=SOURCE,
-             symbols=SYMBOLS, voice=FULL, receipt=record):
-        args = dict(chip=chip, algorithm=algorithm, source_text=source, elf_symbols=symbols)
+             symbols=SYMBOLS, voice=FULL, receipt=record, code=210808, merged=len(ASR['user_file.bin'])):
+        args = dict(chip=chip, algorithm=algorithm, source_text=source, elf_symbols=symbols,
+                    user_code_size=code, user_file_size=merged)
         inputs = {**ASR, 'voice.bin': voice}
         if receipt is not None:
             inputs['citool-service.json'] = (receipt if isinstance(receipt, bytes)
@@ -53,6 +56,18 @@ def scenarios():
         return name, expected, args, inputs
 
     yield case('generated', True)
+    yield case('read-only voice', True)
+    # Vary the actual final images without changing the three signed-off inputs.
+    yield case('full fits exactly', code=20 * 1024)
+    yield case('full short one byte', True, code=20 * 1024 + 1)
+    yield case('compact fits exactly', True, code=388 * 1024)
+    yield case('neither fits', code=388 * 1024 + 1)
+    yield case('empty code', code=0)
+    yield case('empty user file', merged=0)
+    yield case('overlay leaves full room', merged=360448)
+    yield case('overlay forces compact', True, merged=360449)
+    yield case('overlay leaves one sector', True, merged=737280)
+    yield case('overlay fills last sector', merged=737281)
     cached = dict(record, cache_hit=True)
     del cached['asr_task_id']  # Optional in the CLI output.
     yield case('cached', True, algorithm='null', receipt=cached)
@@ -61,13 +76,25 @@ def scenarios():
     for algorithm in ('cwsl', 'cwsl_aec'):
         yield case(algorithm, algorithm=algorithm)
     for line in ('#include <ChipIntelliAudio.h>', '# include "ChipIntelliAudio.h"',
+                 '#include /* comment */ "ChipIntelliAudio.h"', '#define CHIPINTELLI_KEEP_DEFAULT_VOICE 1',
+                 'audio_play_queue_send(audio_play_queue, &request, 0);', 'auto addr = table.voice_offset;',
+                 'xEventGroupSetBits(audio_play_cmd_event_group, AUDIO_PLAY_EVENT_START);',
+                 'request.play_data_type = AUDIO_PLAY_DATA_TYPE_FLASH;',
+                 '#define VOI\\\nCE1 1', '#define/**/VOICE2 2',
                  '#define VOICE1 1 //你好', '#define VOICEMP31 1 //hello.mp3'):
         yield case(line, source=SOURCE + line + '\n')
+    for line in ('/*\n#include <ChipIntelliAudio.h>\n*/', '/*\n#define VOICE1 1\n*/',
+                 '// continued \\\r\n#include "ChipIntelliAudio.h"', '#define VOICE1_ENABLED 0',
+                 '#define VOICEMP31Path 1', 'const char *s = R"x(\n#define VOICE1 1\n)x";',
+                 '/* table.voice_offset */ const char *s = "audio_play_queue_send";',
+                 'int my_voice_offset = 1; // AUDIO_PLAY_DATA_TYPE_FLASH'):
+        yield case(line, True, source=SOURCE + line + '\n')
     yield case('stripped ELF', symbols='')
     yield case('missing SDK anchor', symbols='1ff51280 T main\n1ff535ae T ci_flash_data_info_init_flag\n')
     for symbol in ('_ZN21ChipIntelliAudioClass17playbackTaskEntryEPv', 'playLocalizedNumber',
                    'get_voice_addr_by_id', 'prompt_play_by_cmd_id', 'ci_arduino_prompt_play_voice_sequence',
-                   'play_prompt', 'pause_audio_play_prompt', 'read_weakup_voice_to_ram', 'get_partition_table'):
+                   'play_prompt', 'pause_audio_play_prompt', 'read_weakup_voice_to_ram', 'get_partition_table',
+                   'audio_play_queue_overwrite', 'audio_play_event_group_set_bits'):
         yield case(symbol, symbols=SYMBOLS + '1ff5373e T ' + symbol + '\n')
     yield case('custom voice of same length', voice=FULL[:-1] + bytes([FULL[-1] ^ 1]))
     yield case('missing receipt', receipt=None)
@@ -100,15 +127,16 @@ $tokens = $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($Postbuild, [ref]$tokens, [ref]$errors)
 if ($errors) { throw $errors[0] }
 $definition = $ast.Find({param($node)
-    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Set-AsrOnlyVoice'
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Test-AsrOnlyVoice'
 }, $false)
 $stage = $definition.Body.GetScriptBlock()
 $data = Get-Content -LiteralPath $Cases -Raw -Encoding UTF8 | ConvertFrom-Json
 $responses = foreach ($item in $data) {
-    $changed = & $stage -Chip $item.chip -Algorithm $item.algorithm -SourceText $item.source_text `
-        -ElfSymbols $item.elf_symbols -GeneratedResources $item.generated_resources -PlatformRoot $item.platform_root
-    if ($changed -isnot [bool]) { throw "Expected boolean for $($item.generated_resources)" }
-    $changed
+    $selected = & $stage -Chip $item.chip -Algorithm $item.algorithm -SourceText $item.source_text `
+        -ElfSymbols $item.elf_symbols -GeneratedResources $item.generated_resources -Compact $item.compact `
+        -UserCodeSize $item.user_code_size -UserFileSize $item.user_file_size
+    if ($selected -isnot [bool]) { throw "Expected boolean for $($item.generated_resources)" }
+    $selected
 }
 [IO.File]::WriteAllText($Results, (ConvertTo-Json -InputObject $responses -Compress))
 ''', encoding='utf-8')
@@ -160,25 +188,37 @@ class AsrOnlyVoiceTests(unittest.TestCase):
                 shutil.copy2(RESOURCES / name, package / name)
             cases = list(scenarios())
             calls = []
-            for index, (_, _, args, inputs) in enumerate(cases):
+            for index, (label, _, args, inputs) in enumerate(cases):
                 target = work / str(index) / 'generated_resources'
                 target.mkdir(parents=True)
                 for name, data in inputs.items():
                     (target / name).write_bytes(data)
-                calls.append(dict(args, generated_resources=target, platform_root=work))
-            results = (run_powershell(work, calls) if powershell
-                       else [stage_asr_only_voice(**call) for call in calls])
+                if label == 'read-only voice':
+                    readonly = target / 'voice.bin'
+                    readonly.chmod(stat.S_IREAD)
+                compact = package / ('absent.bin' if label == 'full fits exactly' else 'voice_asr_only.bin')
+                calls.append(dict(args, generated_resources=target, compact=compact))
+            try:
+                results = (run_powershell(work, calls) if powershell
+                           else [should_use_asr_only_voice(**call) for call in calls])
+            finally:
+                readonly.chmod(stat.S_IREAD | stat.S_IWRITE)
             self.assertEqual(len(results), len(cases))
             for (name, expected, _, inputs), call, result in zip(cases, calls, results):
                 with self.subTest(case=name):
                     self.assertIs(result, expected)
-                    if expected:
-                        inputs['voice.bin'] = COMPACT
                     target = call['generated_resources']
                     self.assertEqual({p.name: metadata(p.read_bytes()) for p in target.iterdir()},
                                      {key: metadata(data) for key, data in inputs.items()})
             self.assertEqual((package / 'voice.bin').read_bytes(), FULL)
             self.assertEqual((package / 'voice_asr_only.bin').read_bytes(), COMPACT)
+            corrupt = COMPACT[:-1] + bytes([COMPACT[-1] ^ 1])
+            (package / 'voice_asr_only.bin').write_bytes(corrupt)
+            with self.assertRaisesRegex(AssertionError if powershell else ValueError, 'Invalid bundled'):
+                if powershell:
+                    run_powershell(work, calls[:1])
+                else:
+                    should_use_asr_only_voice(**calls[0])
 
     def test_python(self):
         self.check_staging(False)

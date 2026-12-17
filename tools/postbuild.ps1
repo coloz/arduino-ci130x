@@ -176,14 +176,42 @@ function Assert-Ci1302IrDatabaseLayout {
         'mode remains available when user-file ID 50000 is absent.')
 }
 
-function Set-AsrOnlyVoice {
+function Test-AsrOnlyVoice {
     param(
         [string]$Chip, [string]$Algorithm, [string]$SourceText, [string]$ElfSymbols,
-        [string]$GeneratedResources, [string]$PlatformRoot
+        [string]$GeneratedResources, [string]$Compact, [long]$UserCodeSize, [long]$UserFileSize
     )
 
     if ($Chip -ne 'ci1302' -or $Algorithm -notin @('aec', 'null')) { return $false }
-    if ($SourceText -cmatch '(?m)^\s*#\s*(?:define\s+VOICE(?:MP3)?[0-9]+|include\s*[<"]ChipIntelliAudio\.h[>"])') {
+
+    # Mirror citool-cli's sequential layout. Size the final merged images,
+    # but verify the original service outputs against the receipt below.
+    $voice = Join-Path $GeneratedResources 'voice.bin'
+    $asrSize = (Get-Item -LiteralPath (Join-Path $GeneratedResources 'asr.bin')).Length
+    $dnnSize = (Get-Item -LiteralPath (Join-Path $GeneratedResources 'dnn.bin')).Length
+    $available = 2MB - 2 * 0x4000
+    foreach ($size in @($UserCodeSize, $UserFileSize, $asrSize, $dnnSize)) {
+        if ($size -le 0) { return $false }
+        $available -= (($size + 4095) -band ([long]-4096))
+    }
+    $fullSize = ((Get-Item -LiteralPath $voice).Length + 4095) -band ([long]-4096)
+    if ($available -lt 4096 -or $available -ge $fullSize) { return $false }
+
+    # Follow prepare_ir_database's masking rules, keeping the quoted audio header.
+    $SourceText = [regex]::Replace($SourceText, '\\\r?\n', '')
+    $pattern = '//[^\n]*|/\*[\s\S]*?\*/|R"(?<delimiter>[^\s()\\]{0,16})\([\s\S]*?\)\k<delimiter>"|"(?:\\[\s\S]|[^"\\\r\n])*"|''(?:\\[\s\S]|[^''\\\r\n])*'''
+    $SourceText = [regex]::Replace($SourceText, $pattern, [System.Text.RegularExpressions.MatchEvaluator]{
+        param($match)
+        if ($match.Value -ceq '"ChipIntelliAudio.h"') { return $match.Value }
+        $marker = if ($match.Value.StartsWith('//') -or $match.Value.StartsWith('/*')) { ' ' } else { '@' }
+        return [regex]::Replace($match.Value, '[^\r\n]', $marker)
+    })
+    if ($SourceText -cmatch '(?m)^\s*#\s*(?:define\s+(?:VOICE(?:MP3)?[0-9]+|CHIPINTELLI_KEEP_DEFAULT_VOICE)\b|include\s*[<"]ChipIntelliAudio\.h[>"])') {
+        return $false
+    }
+    # The queue sender is linked in pure ASR too. Check direct FreeRTOS
+    # playback in the sketch, where the prompt APIs may be bypassed.
+    if ($SourceText -cmatch '\b(?:audio_play_queue_send|audio_play_cmd_event_group|AUDIO_PLAY_EVENT_START|AUDIO_PLAY_DATA_TYPE_FLASH|voice_offset)\b') {
         return $false
     }
     # LTO can inline playVoice() in another translation unit. SDK flash lookup
@@ -193,8 +221,20 @@ function Set-AsrOnlyVoice {
     }
     $playback = 'ChipIntelliAudio|playLocalizedNumber|get_voice_addr_by_id|prompt_play_by_|' +
         'ci_arduino_prompt_play_voice_sequence|\bplay_prompt\b|pause_audio_play_prompt|' +
-        'read_weakup_voice_to_ram|get_partition_table'
+        'read_weakup_voice_to_ram|get_partition_table|audio_play_queue_overwrite|' +
+        '\baudio_play_event_group_set_bits\b'
     if ($ElfSymbols -cmatch $playback) { return $false }
+
+    # A host launching Windows PowerShell can inherit another PowerShell's
+    # module path and lose Get-FileHash. These inputs fit in CI1302 flash.
+    function Get-AsrResourceHash([string]$Path) {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $digest = $sha.ComputeHash([IO.File]::ReadAllBytes($Path))
+            return [BitConverter]::ToString($digest).Replace('-', '')
+        }
+        finally { $sha.Dispose() }
+    }
 
     # Pre-seeded files and a successful exit alone cannot prove ASR generation.
     # A fresh request and a cache hit both supply this per-build receipt.
@@ -211,22 +251,19 @@ function Set-AsrOnlyVoice {
             $path = Join-Path $GeneratedResources $name
             $size = (Get-Item -LiteralPath $path -ErrorAction Stop).Length
             if ($size -eq 0 -or $size -ne $files.$name.size -or
-                (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash -ne $files.$name.sha256) {
+                (Get-AsrResourceHash $path) -ne $files.$name.sha256) {
                 return $false
             }
         }
     }
     catch { return $false }
 
-    $voice = Join-Path $GeneratedResources 'voice.bin'
     $defaultHash = 'c1948b068deebb58a455a27ca4b9941d331e613daf2baeb99422587ef9d58318'
-    if ((Get-FileHash -LiteralPath $voice -Algorithm SHA256).Hash -ne $defaultHash) { return $false }
-    $compact = Join-Path $PlatformRoot 'recursos/voice_asr_only.bin'
+    if ((Get-AsrResourceHash $voice) -ne $defaultHash) { return $false }
     $compactHash = '339953cdd715199abd138901b91fbda0ab004fed8b5c7a7931071023db2312c5'
-    if ((Get-FileHash -LiteralPath $compact -Algorithm SHA256).Hash -ne $compactHash) {
-        throw "Invalid bundled CI1302 ASR-only voice resource: $compact"
+    if ((Get-AsrResourceHash $Compact) -ne $compactHash) {
+        throw "Invalid bundled CI1302 ASR-only voice resource: $Compact"
     }
-    Copy-Item -LiteralPath $compact -Destination $voice -Force
     return $true
 }
 
@@ -388,11 +425,6 @@ if ($needsGeneratedResources) {
             -BaseUserFile $resourceFiles.UserFile `
             -EntriesDirectory $entriesDirectory
     }
-    if (Set-AsrOnlyVoice -Chip $Chip -Algorithm $Algorithm -PlatformRoot $platformRoot `
-            -GeneratedResources $generatedResources -ElfSymbols ($elfSymbols -join "`n") `
-            -SourceText (Get-Content -LiteralPath $sourcePath -Raw -Encoding UTF8)) {
-        Write-Host 'CI1302 ASR only: staged compact voice.bin (3709 bytes, saves 368 KiB of Flash).'
-    }
 }
 else {
     Write-Host 'CI13XX generated resources are not required; using the sketch resource set.'
@@ -433,6 +465,17 @@ Assert-ImageCapacity $mergedImageSize
 
 Copy-Item -LiteralPath $mergedImage -Destination $outputFullPath -Force
 Write-Host "CI13XX user-code image: $outputFullPath ($mergedImageSize / $MaxUserCodeSize bytes)"
+
+if ($needsGeneratedResources) {
+    $compact = Join-Path $platformRoot 'recursos/voice_asr_only.bin'
+    if (Test-AsrOnlyVoice -Chip $Chip -Algorithm $Algorithm -Compact $compact `
+            -UserCodeSize $mergedImageSize -UserFileSize (Get-Item -LiteralPath $effectiveUserFile).Length `
+            -GeneratedResources $generatedResources -ElfSymbols ($elfSymbols -join "`n") `
+            -SourceText (Get-Content -LiteralPath $sourcePath -Raw -Encoding UTF8)) {
+        $resourceFiles.Voice = $compact
+        Write-Host 'CI1302 ASR only: using compact voice.bin (3709 bytes, saves 368 KiB of Flash).'
+    }
+}
 
 Invoke-CapacityTool $citoolPath @('compose', '--chip', $Chip, '--user-code', $outputFullPath,
     '--user-code-capacity', $MaxUserCodeSize, '--asr', $resourceFiles.ASR, '--dnn', $resourceFiles.DNN,

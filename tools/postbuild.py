@@ -186,12 +186,46 @@ def read_elf_symbols(elf_path, objcopy_path):
     return result.stdout
 
 
-def stage_asr_only_voice(chip, algorithm, source_text, elf_symbols, generated_resources, platform_root):
-    """Replace only the staged V2.7.14 sample voice for CI1302 recognition-only builds."""
+def should_use_asr_only_voice(chip, algorithm, source_text, elf_symbols, generated_resources,
+                              compact, user_code_size, user_file_size):
+    """Use the compact sample only if it rescues an otherwise oversized CI1302 image."""
     if chip != 'ci1302' or algorithm not in ('aec', 'null'):
         return False
-    if re.search(r'^\s*#\s*(?:define\s+VOICE(?:MP3)?[0-9]+|include\s*[<"]ChipIntelliAudio\.h[>"])',
-                 source_text, re.MULTILINE):
+
+    # Mirror citool-cli's sequential layout. Use the merged images for space,
+    # but the unmodified service outputs for provenance checks below.
+    voice = generated_resources / 'voice.bin'
+    sizes = (user_code_size, user_file_size, (generated_resources / 'asr.bin').stat().st_size,
+             (generated_resources / 'dnn.bin').stat().st_size)
+    if min(sizes) <= 0:
+        return False
+    available = 2 * 1024 * 1024 - 2 * 0x4000 - sum(align_up(n, 4096) for n in sizes)
+    if not 4096 <= available < align_up(voice.stat().st_size, 4096):
+        return False
+
+    # Splice continued lines before removing comments. Mask literals as in
+    # prepare_ir_database, except for a quoted include of the audio header.
+    source_text = re.sub(r'\\\r?\n', '', source_text)
+    tokens = re.compile(
+        r'//[^\n]*|/\*[\s\S]*?\*/|'
+        r'R"(?P<delimiter>[^\s()\\]{0,16})\([\s\S]*?\)(?P=delimiter)"|'
+        r'"(?:\\[\s\S]|[^"\\\r\n])*"|\'(?:\\[\s\S]|[^\'\\\r\n])*\'')
+
+    def mask(match):
+        token = match.group()
+        if token == '"ChipIntelliAudio.h"':
+            return token
+        marker = ' ' if token.startswith(('//', '/*')) else '@'
+        return re.sub(r'[^\r\n]', marker, token)
+
+    source_text = tokens.sub(mask, source_text)
+    if re.search(r'^\s*#\s*(?:define\s+(?:VOICE(?:MP3)?[0-9]+|CHIPINTELLI_KEEP_DEFAULT_VOICE)\b'
+                 r'|include\s*[<"]ChipIntelliAudio\.h[>"])', source_text, re.MULTILINE):
+        return False
+    # Pure ASR also links the queue sender. A direct call from the sketch
+    # can use FreeRTOS to start playback without linking any prompt API.
+    if re.search(r'\b(?:audio_play_queue_send|audio_play_cmd_event_group|AUDIO_PLAY_EVENT_START|'
+                 r'AUDIO_PLAY_DATA_TYPE_FLASH|voice_offset)\b', source_text):
         return False
 
     # LTO can inline playVoice() in another translation unit. SDK flash lookup
@@ -200,7 +234,8 @@ def stage_asr_only_voice(chip, algorithm, source_text, elf_symbols, generated_re
         return False
     if re.search(r'ChipIntelliAudio|playLocalizedNumber|get_voice_addr_by_id|prompt_play_by_|'
                  r'ci_arduino_prompt_play_voice_sequence|\bplay_prompt\b|pause_audio_play_prompt|'
-                 r'read_weakup_voice_to_ram|get_partition_table', elf_symbols):
+                 r'read_weakup_voice_to_ram|get_partition_table|audio_play_queue_overwrite|'
+                 r'\baudio_play_event_group_set_bits\b', elf_symbols):
         return False
 
     # The four files were pre-seeded. Even a skipped generate can exit 0.
@@ -222,13 +257,10 @@ def stage_asr_only_voice(chip, algorithm, source_text, elf_symbols, generated_re
     except (OSError, ValueError, KeyError, TypeError):
         return False
 
-    voice = generated_resources / 'voice.bin'
     if hashlib.sha256(voice.read_bytes()).hexdigest() != DEFAULT_VOICE_SHA256:
         return False
-    compact = platform_root / 'recursos' / 'voice_asr_only.bin'
     if hashlib.sha256(compact.read_bytes()).hexdigest() != ASR_ONLY_VOICE_SHA256:
         raise ValueError(f'Invalid bundled CI1302 ASR-only voice resource: {compact}')
-    shutil.copyfile(compact, voice)
     return True
 
 
@@ -392,11 +424,13 @@ def main():
     has_resource_macros = bool(resource_macro_pattern.search(source_text))
     elf_symbols = read_elf_symbols(elf_path, objcopy_path)
     uses_variable_number_voices = 'playLocalizedNumber' in elf_symbols
-    if has_resource_macros or uses_variable_number_voices:
+    needs_generated_resources = has_resource_macros or uses_variable_number_voices
+    if needs_generated_resources:
         generated_resources = staging_root / 'generated_resources'
         generated_resources.mkdir()
         for resource_path in resource_files.values():
-            shutil.copy2(resource_path, generated_resources / resource_path.name)
+            # The CLI may overwrite these copies. Do not inherit read-only permissions.
+            shutil.copyfile(resource_path, generated_resources / resource_path.name)
 
         generation_reasons = []
         if has_resource_macros:
@@ -435,9 +469,6 @@ def main():
                 resource_files['UserFile'],
                 entries_directory,
             )
-        if stage_asr_only_voice(args.chip, args.algorithm, source_text, elf_symbols,
-                                generated_resources, platform_root):
-            print('CI1302 ASR only: staged compact voice.bin (3709 bytes, saves 368 KiB of Flash).')
     else:
         print('CI13XX generated resources are not required; using the sketch resource set.')
 
@@ -525,6 +556,13 @@ def main():
     # Copy to final output
     shutil.copy2(merged_image, output_full_path)
     print(f"CI13XX user-code image: {output_full_path} ({merged_image_size} / {args.max_user_code_size} bytes)")
+
+    compact = platform_root / 'recursos' / 'voice_asr_only.bin'
+    if needs_generated_resources and should_use_asr_only_voice(
+            args.chip, args.algorithm, source_text, elf_symbols, generated_resources,
+            compact, merged_image_size, effective_user_file.stat().st_size):
+        resource_files['Voice'] = compact
+        print('CI1302 ASR only: using compact voice.bin (3709 bytes, saves 368 KiB of Flash).')
 
     # Use citool-cli to compose the complete firmware
     status = run_with_capacity_diagnostics([
