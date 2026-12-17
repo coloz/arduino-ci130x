@@ -72,6 +72,7 @@ jobs:
           python3 tools/tests/test_hardware_serial_rx.py
           python3 -B tools/tests/test_prepare_ir_database.py
           python3 -B tools/tests/test_user_file_overlays.py
+          python3 -B tools/tests/test_asr_only_voice.py
           python3 -B tools/tests/test_capacity_diagnostics.py
           mkdir -p "$RUNNER_TEMP/ci13xx-tests"
           g++ -std=c++14 -Wall -Wextra -Werror -pedantic \
@@ -103,6 +104,7 @@ jobs:
             recursos/asr.bin \
             recursos/dnn.bin \
             recursos/voice.bin \
+            recursos/voice_asr_only.bin \
             recursos/user_file.bin \
             recursos/cwsl/manifest.json \
             recursos/cwsl/asr.bin \

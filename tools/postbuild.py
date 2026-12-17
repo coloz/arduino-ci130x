@@ -5,6 +5,8 @@ Port of postbuild.ps1
 """
 
 import argparse
+import hashlib
+import json
 import os
 import re
 import struct
@@ -17,6 +19,8 @@ from pathlib import Path
 IR_DATABASE_USER_FILE_ID = 50000
 USER_FILE_HEADER_SIZE = 2
 USER_FILE_ENTRY_SIZE = 10
+DEFAULT_VOICE_SHA256 = 'c1948b068deebb58a455a27ca4b9941d331e613daf2baeb99422587ef9d58318'
+ASR_ONLY_VOICE_SHA256 = '339953cdd715199abd138901b91fbda0ab004fed8b5c7a7931071023db2312c5'
 
 
 def run_with_capacity_diagnostics(argv):
@@ -152,8 +156,8 @@ def reject_ci1302_ir_database(chip, base_user_file, entries_directory):
     )
 
 
-def variable_number_playback_is_linked(elf_path, objcopy_path):
-    """Detect localized ChipIntelliAudio number playback in the final ELF."""
+def read_elf_symbols(elf_path, objcopy_path):
+    """Inspect the final linked program, including code outside the main sketch."""
     nm_name = re.sub(
         r'objcopy(?P<suffix>\.exe)?$',
         r'nm\g<suffix>',
@@ -176,13 +180,88 @@ def variable_number_playback_is_linked(elf_path, objcopy_path):
         if detail:
             detail = f": {detail}"
         raise RuntimeError(
-            "nm failed while inspecting variable-number playback usage "
+            "nm failed while inspecting audio playback usage "
             f"(exit code {result.returncode}){detail}"
         )
-    # playVoice(String) is an inline language-selector wrapper. The linked
-    # implementation name remains visible in the raw C++ symbol regardless of
-    # which language enum value the wrapper passed.
-    return 'playLocalizedNumber' in result.stdout
+    return result.stdout
+
+
+def should_use_asr_only_voice(chip, algorithm, source_text, elf_symbols, generated_resources,
+                              compact, user_code_size, user_file_size):
+    """Use the compact sample only if it rescues an otherwise oversized CI1302 image."""
+    if chip != 'ci1302' or algorithm not in ('aec', 'null'):
+        return False
+
+    # Mirror citool-cli's sequential layout. Use the merged images for space,
+    # but the unmodified service outputs for provenance checks below.
+    voice = generated_resources / 'voice.bin'
+    sizes = (user_code_size, user_file_size, (generated_resources / 'asr.bin').stat().st_size,
+             (generated_resources / 'dnn.bin').stat().st_size)
+    if min(sizes) <= 0:
+        return False
+    available = 2 * 1024 * 1024 - 2 * 0x4000 - sum(align_up(n, 4096) for n in sizes)
+    if not 4096 <= available < align_up(voice.stat().st_size, 4096):
+        return False
+
+    # Splice continued lines before removing comments. Mask literals as in
+    # prepare_ir_database, except for a quoted include of the audio header.
+    source_text = re.sub(r'\\\r?\n', '', source_text)
+    tokens = re.compile(
+        r'//[^\n]*|/\*[\s\S]*?\*/|'
+        r'R"(?P<delimiter>[^\s()\\]{0,16})\([\s\S]*?\)(?P=delimiter)"|'
+        r'"(?:\\[\s\S]|[^"\\\r\n])*"|\'(?:\\[\s\S]|[^\'\\\r\n])*\'')
+
+    def mask(match):
+        token = match.group()
+        if token == '"ChipIntelliAudio.h"':
+            return token
+        marker = ' ' if token.startswith(('//', '/*')) else '@'
+        return re.sub(r'[^\r\n]', marker, token)
+
+    source_text = tokens.sub(mask, source_text)
+    if re.search(r'^\s*#\s*(?:define\s+(?:VOICE(?:MP3)?[0-9]+|CHIPINTELLI_KEEP_DEFAULT_VOICE)\b'
+                 r'|include\s*[<"]ChipIntelliAudio\.h[>"])', source_text, re.MULTILINE):
+        return False
+    # Pure ASR also links the queue sender. A direct call from the sketch
+    # can use FreeRTOS to start playback without linking any prompt API.
+    if re.search(r'\b(?:audio_play_queue_send|audio_play_cmd_event_group|AUDIO_PLAY_EVENT_START|'
+                 r'AUDIO_PLAY_DATA_TYPE_FLASH|voice_offset)\b', source_text):
+        return False
+
+    # LTO can inline playVoice() in another translation unit. SDK flash lookup
+    # is compiled without LTO. Require a known SDK symbol before trusting nm.
+    if not re.search(r'^[0-9a-fA-F]+ [Tt] ci_flash_data_info_init\r?$', elf_symbols, re.MULTILINE):
+        return False
+    if re.search(r'ChipIntelliAudio|playLocalizedNumber|get_voice_addr_by_id|prompt_play_by_|'
+                 r'ci_arduino_prompt_play_voice_sequence|\bplay_prompt\b|pause_audio_play_prompt|'
+                 r'read_weakup_voice_to_ram|get_partition_table|audio_play_queue_overwrite|'
+                 r'\baudio_play_event_group_set_bits\b', elf_symbols):
+        return False
+
+    # The four files were pre-seeded. Even a skipped generate can exit 0.
+    # Both cache hits and fresh requests write this per-build receipt.
+    try:
+        record = json.loads((generated_resources / 'citool-service.json').read_text(encoding='utf-8-sig'))
+        request = record['asr_request']
+        files = record['files']
+        if (record['schema_version'] != 1 or request['chip_type'] != 'CI1302'
+                or not isinstance(request['commands'], list) or not request['commands']
+                or 'tts_request' in record or 'tts_task_id' in record
+                or not isinstance(files, dict) or set(files) != {'asr.bin', 'dnn.bin', 'user_file.bin'}):
+            return False
+        for name, metadata in files.items():
+            data = (generated_resources / name).read_bytes()
+            if (not data or len(data) != metadata['size']
+                    or hashlib.sha256(data).hexdigest() != metadata['sha256']):
+                return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+    if hashlib.sha256(voice.read_bytes()).hexdigest() != DEFAULT_VOICE_SHA256:
+        return False
+    if hashlib.sha256(compact.read_bytes()).hexdigest() != ASR_ONLY_VOICE_SHA256:
+        raise ValueError(f'Invalid bundled CI1302 ASR-only voice resource: {compact}')
+    return True
 
 
 def build_user_code_container(host_code, algorithm_code):
@@ -343,15 +422,15 @@ def main():
         re.MULTILINE,
     )
     has_resource_macros = bool(resource_macro_pattern.search(source_text))
-    uses_variable_number_voices = variable_number_playback_is_linked(
-        elf_path,
-        objcopy_path,
-    )
-    if has_resource_macros or uses_variable_number_voices:
+    elf_symbols = read_elf_symbols(elf_path, objcopy_path)
+    uses_variable_number_voices = 'playLocalizedNumber' in elf_symbols
+    needs_generated_resources = has_resource_macros or uses_variable_number_voices
+    if needs_generated_resources:
         generated_resources = staging_root / 'generated_resources'
         generated_resources.mkdir()
         for resource_path in resource_files.values():
-            shutil.copy2(resource_path, generated_resources / resource_path.name)
+            # The CLI may overwrite these copies. Do not inherit read-only permissions.
+            shutil.copyfile(resource_path, generated_resources / resource_path.name)
 
         generation_reasons = []
         if has_resource_macros:
@@ -477,6 +556,13 @@ def main():
     # Copy to final output
     shutil.copy2(merged_image, output_full_path)
     print(f"CI13XX user-code image: {output_full_path} ({merged_image_size} / {args.max_user_code_size} bytes)")
+
+    compact = platform_root / 'recursos' / 'voice_asr_only.bin'
+    if needs_generated_resources and should_use_asr_only_voice(
+            args.chip, args.algorithm, source_text, elf_symbols, generated_resources,
+            compact, merged_image_size, effective_user_file.stat().st_size):
+        resource_files['Voice'] = compact
+        print('CI1302 ASR only: using compact voice.bin (3709 bytes, saves 368 KiB of Flash).')
 
     # Use citool-cli to compose the complete firmware
     status = run_with_capacity_diagnostics([

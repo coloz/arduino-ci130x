@@ -245,7 +245,7 @@ function Copy-PlatformTree {
     $resourcesTarget = Join-Path $Destination 'recursos'
     New-Item -ItemType Directory -Path $resourcesTarget | Out-Null
     $resourceNames = @('manifest.json', 'asr.bin', 'dnn.bin', 'voice.bin', 'user_file.bin')
-    foreach ($name in $resourceNames) {
+    foreach ($name in ($resourceNames + 'voice_asr_only.bin')) {
         $item = Join-Path (Join-Path $Source 'recursos') $name
         if (-not (Test-Path -LiteralPath $item -PathType Leaf)) {
             throw "Required Standard release resource is missing: $item"
@@ -423,6 +423,14 @@ foreach ($profile in @(
             throw "$($profile.Name) resource SHA-256 does not match manifest: $resourcePath"
         }
     }
+}
+
+# This optional compose input is not part of either four-file sketch profile.
+$compactVoice = Join-Path $resourceRoot 'voice_asr_only.bin'
+if (-not (Test-Path -LiteralPath $compactVoice -PathType Leaf) -or
+    (Get-Item -LiteralPath $compactVoice).Length -ne 3709 -or
+    (Get-FileHash -LiteralPath $compactVoice -Algorithm SHA256).Hash -ne '339953cdd715199abd138901b91fbda0ab004fed8b5c7a7931071023db2312c5') {
+    throw "Invalid bundled CI1302 ASR-only voice resource: $compactVoice"
 }
 
 $irDatabasePath = Join-Path $PlatformRoot 'libraries/ChipIntelliIR/examples/AirConditioner/recursos/user_file_entries/[50000]ir_data_2024_08_16.bin'

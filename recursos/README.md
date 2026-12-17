@@ -35,6 +35,19 @@ define multiple fixed wake words. Without explicit wake-word macros, a single
 `COMMAND<n>` remains a valid legacy wake-word-only configuration. The CLI's verified user cache allows identical
 requests to be reused across Arduino build-directory cleanups.
 
+For CI1302 Standard ASR with or without AEC, the post-build hook checks the
+4 KiB-aligned layout after merging user code and user-file entries. It selects
+`voice_asr_only.bin` only when the full sample would overflow and the compact
+sample fits. It verifies the ASR-only `citool-service.json` receipt and original
+file hashes, then checks the sketch and linked program for playback. The CLI
+reads the selected file directly. Neither the staged nor sketch copy is replaced.
+If custom code reads the voice partition directly, define
+`CHIPINTELLI_KEEP_DEFAULT_VOICE` in the main sketch to disable this fallback.
+Remove the definition to enable automatic selection again.
+The compact partition retains the original audio for IDs 0 and 1 and the vendor
+metadata at ID 65535. Its 3,709 bytes fit in a single 4 KiB sector. Maintainers
+can reproduce it with `python3 tools/generate_asr_only_voice.py` from the repo root.
+
 The post-build hook also detects the linked `ChipIntelliAudio.playVoice(String)`
 overload. In that case it runs generation even without resource macros and asks
 the CLI to add the built-in Mandarin number clips at IDs 300 through 316 to the
