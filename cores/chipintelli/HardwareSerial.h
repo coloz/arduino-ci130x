@@ -83,8 +83,9 @@ public:
     explicit HardwareSerial(uint8_t uartNumber);
     void begin(unsigned long baud = 921600, uint32_t config = SERIAL_8N1);
     void end();
-    // Caller-owned storage, configured only while stopped. nullptr restores
-    // the core static buffer. Storage must remain alive until reset/end.
+    // Configure caller-owned storage only while stopped. It must stay alive
+    // across repeated begin() calls until replaced, reset with nullptr, or
+    // released by end(). Both nullptr and end() restore the core buffer.
     bool setRxBuffer(uint8_t *buffer, size_t size);
     bool waitReadable(uint32_t timeoutMs) { return waitForData(timeoutMs); }
     int available() override;
@@ -121,6 +122,7 @@ public:
     void handleDmaInterrupt();
 
 private:
+    void stop(bool releaseRxBuffer);
     bool waitForData(unsigned long timeout) override;
     bool waitForTxSpace(uint32_t timeoutMs);
     size_t writeDma(const uint8_t *buffer, size_t size,
