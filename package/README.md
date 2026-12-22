@@ -10,14 +10,14 @@ from Boards Manager:
 https://raw.githubusercontent.com/coloz/arduino-ci130x/main/package/package_chipintelli_index.json
 ```
 
-The version-pinned `v1.0.19` index is also published as a GitHub Release asset:
+The version-pinned `v1.1.0` index is also published as a GitHub Release asset:
 
 ```text
-https://github.com/coloz/arduino-ci130x/releases/download/v1.0.19/package_chipintelli_index.json
+https://github.com/coloz/arduino-ci130x/releases/download/v1.1.0/package_chipintelli_index.json
 ```
 
-The package index uses the public `citool-cli@1.2.2` assets mirrored in this
-repository's `citool-cli-v1.2.2` release for Windows x64, macOS Universal (Intel
+The package index uses the public `citool-cli@1.2.3` assets mirrored in this
+repository's `citool-cli-v1.2.3` release for Windows x64, macOS Universal (Intel
 and Apple Silicon), and Linux x86_64. The GCC tool dependency remains
 `riscv-gcc@9.2.0` on all hosts. There is currently no matching Intel macOS
 compiler archive.
@@ -28,23 +28,17 @@ archives hosted by the same release. The historical
 The repaired archives retain the Arduino tool identity `riscv-gcc@9.2.0` and
 were rebuilt and cross-host tested before publication.
 
-The development tree (1.2.2) requires citool-cli 1.4.2 for the GCC wrapper
+Build and test locally, then publish the [GitHub Release manually](#manual-github-release).
+Pushing a tag does not package the SDK or update the Boards Manager index.
+Platform 1.1.0 requires citool-cli 1.2.3 for the GCC wrapper
 and linked speech plans. Keep the published index unchanged until all hosts
-have matching tool packages. For version 1.2.2, `.github/workflows/deploy-release.yml` downloads
-and verifies the public `citool-cli@1.4.2` archives from this repository's
-`citool-cli-v1.4.2` release and the three compiler archives from the
-historical dedicated toolchain release. It publishes
-only the new Arduino platform archive, Boards Manager index and checksum file;
-the index points its tool records at those immutable shared releases instead
-of uploading duplicate tool archives for every platform version. The Windows
-and Linux compiler archives are validated locally. The
-macOS compiler is built on a physical Apple Silicon Mac with
+have matching tool packages. The Windows and Linux compiler archives are
+validated locally. The macOS compiler is built on a physical Apple Silicon Mac with
 `package/build_macos_toolchain.sh` from the official Nuclei
 `nuclei_9.2_fixjalr_forhw` source. The script pins the top-level and submodule
 commits, then verifies the target,
 version, required `rv32imafc/ilp32f` multilib and a linked ELF before the
-immutable `nuclei-gcc-v9.2.0-host1` release was published. GitHub Actions is not
-used to compile the toolchain. The repaired tool archives published with
+immutable `nuclei-gcc-v9.2.0-host1` release was published. The repaired tool archives published with
 `v1.0.10` supersede those historical compiler assets.
 
 The compiler/linker side is packaged for all three desktop OS families.
@@ -87,9 +81,9 @@ libraries, entry counts, metadata cleanliness and pinned repack hashes. It
 consumes these prebuilt sibling artifacts:
 
 ```text
-..\citool-cli\dist\citool-cli-1.4.2-windows-x86_64.zip
-..\citool-cli\dist\citool-cli-1.4.2-macos-universal.tar.gz
-..\citool-cli\dist\citool-cli-1.4.2-linux-x86_64.tar.gz
+..\citool-cli\dist\citool-cli-1.2.3-windows-x86_64.zip
+..\citool-cli\dist\citool-cli-1.2.3-macos-universal.tar.gz
+..\citool-cli\dist\citool-cli-1.2.3-linux-x86_64.tar.gz
 C:\downloads\riscv-nuclei-elf-gcc-9.2.0-linux-x86_64.tar.gz
 C:\downloads\riscv-nuclei-elf-gcc-9.2.0-macos-arm64.tar.gz
 ```
@@ -122,40 +116,57 @@ compiler continue to work after the server is stopped.
 
 ## HTTPS publishing
 
-Upload the platform ZIP, three compiler archives, three immutable uploader
-archives and index to an HTTPS host, then regenerate the index with the public
-base URL:
+For a custom HTTPS host, generate the index using the public base URL.
+Upload the ZIP and tool archives under `dist/` and the index at the base URL.
 
 ```powershell
 .\package\build_package.ps1 `
   -ToolchainRoot C:\path\to\riscv-nuclei-elf-gcc-9.2.0 `
-  -ToolchainArchives $downloadedHostToolchains `
+  -ToolchainArchives @(
+    '.\package\dist-toolchain-fix\riscv-nuclei-elf-gcc-9.2.0-linux-x86_64.tar.gz',
+    '.\package\dist-toolchain-fix\riscv-nuclei-elf-gcc-9.2.0-macos-arm64.tar.gz'
+  ) `
   -RequireAllHostTools `
+  -IndexOutputPath .\package\dist\package_chipintelli_index.json `
   -BaseUrl https://downloads.example.com/chipintelli-arduino
 ```
 
-For GitHub Release assets, which are stored directly under the tag URL rather
-than a `dist/` subdirectory, add `-FlatAssetUrls`:
+## Manual GitHub Release
+
+Run the relevant regressions in `tools/tests/` and `tools/test_voice.py`
+locally. Use a clean checkout of the commit you intend to tag. Match the tag
+to `version` in `platform.txt` and use `-FlatAssetUrls` for GitHub assets.
+Use the compiler and CLI archives described under [local installation](#local-arduino-ide-installation).
+Stage the index under `package/dist/` so the stable index is unchanged while
+you check the release. Without `-IndexOutputPath`, the script overwrites
+`package/package_chipintelli_index.json`, even for local test builds.
 
 ```powershell
 .\package\build_package.ps1 `
   -ToolchainRoot C:\path\to\riscv-nuclei-elf-gcc-9.2.0 `
-  -ToolchainArchives $downloadedHostToolchains `
+  -ToolchainArchives @(
+    '.\package\dist-toolchain-fix\riscv-nuclei-elf-gcc-9.2.0-linux-x86_64.tar.gz',
+    '.\package\dist-toolchain-fix\riscv-nuclei-elf-gcc-9.2.0-macos-arm64.tar.gz'
+  ) `
   -RequireAllHostTools `
-  -Version 1.2.2 `
-  -BaseUrl https://github.com/OWNER/arduino-ci130x/releases/download/v1.2.2 `
+  -Version 1.1.0 `
+  -CitoolCliVersion 1.2.3 `
+  -IndexOutputPath .\package\dist\package_chipintelli_index.json `
+  -BaseUrl https://github.com/coloz/arduino-ci130x/releases/download/v1.1.0 `
   -ToolchainBaseUrl https://github.com/coloz/arduino-ci130x/releases/download/v1.0.10 `
-  -CitoolCliBaseUrl https://github.com/coloz/arduino-ci130x/releases/download/citool-cli-v1.4.2 `
+  -CitoolCliBaseUrl https://github.com/coloz/arduino-ci130x/releases/download/citool-cli-v1.2.3 `
   -FlatAssetUrls
 ```
 
-Upload the generated platform archive and `package_chipintelli_index.json` to
-the new public Arduino GitHub Release. Reuse the three repaired GCC archives
-from `v1.0.10`; do not reuse `nuclei-gcc-v9.2.0-host1`. The Arduino tool version
-remains `9.2.0`. Version 1.2.2 requires public
-`citool-cli@1.4.2` archives at `-CitoolCliBaseUrl`; publish those three host
-archives once and let the Boards Manager index reference them rather than
-uploading duplicates with later platform releases.
+1. Check the tool URLs, sizes and SHA-256 values against the hosted archives.
+   The example reuses GCC 9.2.0 from `v1.0.10` and requires all three
+   `citool-cli@1.2.3` archives at `-CitoolCliBaseUrl`. The local packager rebuilds
+   the Windows GCC ZIP, so verify its hash against the published ZIP.
+2. Create the GitHub Release for the tagged commit. Upload the exact platform
+   ZIP and `package_chipintelli_index.json` from `package/dist/`, then publish.
+3. Test installation using the released index. Once verified, copy that same
+   JSON to `package/package_chipintelli_index.json`, commit it and push to
+   `main` to update the stable Boards Manager URL.
 
 The official compiler source is documented at
 <https://document.chipintelli.com/en/%E8%BD%AF%E4%BB%B6%E5%BC%80%E5%8F%91/SDK/CI130X%E8%8A%AF%E7%89%87SDK/CI-SDK-Offline/CI130X_SDK_ASR_Offline_V2.2.0/%E8%B5%84%E6%BA%90/gcc/>.
@@ -164,14 +175,13 @@ compiler before public hosting.
 
 ## Publishing template
 
-`package_chipintelli_index.template.json` is intentionally not a live package
-index. Replace every `__...__` value after release artifacts are hosted and
-redistribution permission has been confirmed.
+`package_chipintelli_index.template.json` is a reference for hand-written
+indexes. The local packaging script generates the complete index directly.
 
 The platform archive must have exactly one top-level directory, for example
-`arduino-ci130x-1.2.2/`. Put the contents of `arduino-ci130x`
+`arduino-ci130x-1.1.0/`. Put the contents of `arduino-ci130x`
 directly inside that directory (including `boards.txt`, `platform.txt`,
-`cores/` and the generated `tools/sdk/`); do not add another architecture
+`cores/` and the tracked `tools/sdk/`). Do not add another architecture
 directory. Arduino's package manager ignores files placed directly at the ZIP
 root and does not extract RAR archives.
 
@@ -182,7 +192,13 @@ assembly. The ZIP retains only the board metadata, core, variants, libraries,
 examples, verified resource payloads and scripts/SDK files invoked by
 `platform.txt`.
 
-Version 1.2.2 includes both `prepare_ir_database.py` and
+Use a clean checkout for local release builds. The local packaging script
+copies the selected directories from disk, including any ignored files in
+them. When adding an example with
+custom `asr.bin`, `dnn.bin`, `voice.bin` or `user_file.bin`, add a path-specific
+exception in `.gitignore` and check that all required files are tracked.
+
+Version 1.1.0 includes both `prepare_ir_database.py` and
 `prepare_ir_database.ps1` runtime hooks. An explicit
 `#define CHIPINTELLI_IR_DATABASE 1` in the main sketch opts into the official
 70,716-byte air-conditioner database; the package builder verifies its SDK
@@ -195,7 +211,7 @@ Each `citool-cli` archive must contain one top-level `citool-cli/` directory.
 The Windows ZIP contains `citool-cli.exe`; the macOS/Linux tar.gz archives
 contain executable `citool-cli`. The macOS archive is universal and is mapped
 to both `x86_64-apple-darwin` and `arm64-apple-darwin`; Linux maps to
-`x86_64-pc-linux-gnu`. Version 1.2.2 declares `citool-cli@1.4.2`
+`x86_64-pc-linux-gnu`. Version 1.1.0 declares `citool-cli@1.2.3`
 as a tool dependency. When source resource macros are present, post-build first
 generates or reuses ASR/TTS resources through ci-service. Each build then composes
 the generated `user_code.bin` and effective four resource partitions into a
@@ -247,17 +263,20 @@ raw or headerless main-core image cannot pass the Arduino post-build step.
 Before publishing:
 
 1. obtain permission to redistribute the SDK binaries and vendor tools;
-2. generate `tools/sdk` with `tools/rebuild_sdk.ps1`; this packages the 138
-   source-available SDK translation units and retains archives only for
-   components whose source is not supplied;
-3. regenerate `tools/sdk/lib-cross-host` and verify its manifest;
+2. keep the checked-in `tools/sdk` for a normal release. It contains the 138
+   SDK translation units, Arduino patches, linker scripts and vendor archives.
+   For an upstream SDK update, run `tools/rebuild_sdk.ps1` in a separate
+   checkout and review the diff. The script replaces the SDK tree. Check the
+   Voice linker sections, ASR template checks and playback hooks before
+   accepting regenerated files.
+3. verify the `tools/sdk/lib-cross-host` manifest and regenerate those archives
+   if their vendor inputs changed or the SDK tree was rebuilt.
 4. run `package/build_macos_toolchain.sh` on the physical Apple Silicon Mac and
    retain its build metadata, SHA-256 and smoke-link result;
 5. compile and package the included Arduino examples;
 6. publish the independently tested three-platform `citool-cli` release and provide its archives to the package build;
 7. host immutable HTTPS release artifacts;
-8. replace the placeholders, save the publishable copy as
-   `package_chipintelli_index.json` (the `_index.json` suffix is required), and
+8. use the generated `package_chipintelli_index.json` and
    validate host selection with Arduino CLI on Windows x64, Linux x86_64, and
    macOS Apple Silicon.
 

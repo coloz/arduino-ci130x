@@ -16,10 +16,17 @@ not require or ship a complete `Firmware_V2.0.0.bin` template.
 Both resource profiles reproduce the official V2.7.14
 `offline_asr_alg_pro_sample` pipeline. The older compact partitions embedded in
 the SDK's TTS reference firmware do not bring up the V2.7.14 offline-ASR
-host/algorithm pair and must not be used here. Generate Standard ASR with
-`tools/generate_package_resources.ps1` and CWSL with
-`tools/generate_cwsl_package_resources.ps1`. Each profile is generated into its
-own directory with a source manifest and locked SHA-256 values. The current
+host/algorithm pair and must not be used here. To regenerate the resources
+from the official SDK, run the shared generator from the repository root.
+
+```powershell
+.\tools\generate_package_resources.ps1 -Profile standard
+.\tools\generate_package_resources.ps1 -Profile cwsl
+```
+
+The default is `standard`, which writes to `recursos/`. The `cwsl` profile
+writes to `recursos/cwsl/`. Use `-OutputDirectory` to override the destination.
+Each profile has its own source manifest and locked SHA-256 values. The current
 vendor sample produces identical resource payloads for both profiles; the
 Arduino menu still selects different compile flags, linker scripts and
 second-core images. AEC is therefore a build-profile choice and does not need a

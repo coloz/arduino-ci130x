@@ -1,5 +1,37 @@
 # Boards Manager validation
 
+These records describe past releases and the automation used at the time.
+For current releases, follow the [local packaging and manual publishing steps](README.md#manual-github-release).
+
+## v1.1.0 local platform verification (2026-12-22)
+
+The platform metadata, package builder default and index template agree on
+`1.1.0`. On Windows, the local packaging functions produced
+`arduino-ci130x-1.1.0.zip`. All 1,008 files matched their workspace inputs.
+Arduino CLI 1.5.1 detected `chipintelli:ci13xx` version `1.1.0` in an isolated
+sketchbook using the extracted platform, Nuclei GCC 9.2.0 and citool-cli 1.2.3.
+
+The executable extracted from `citool-cli-1.2.3-windows-x86_64.zip` reported
+`citool-cli 1.2.3`. The CLI passed 79 unit tests, 3 integration tests and
+Clippy with warnings treated as errors. The SDK Voice tests passed for all
+four algorithm configurations with LTO enabled and disabled.
+
+Both `easyvoice_1306_dev` examples built complete firmware images.
+`VoiceLearning` selected CWSL + AEC and reused validated speech resources
+(1,993,581 bytes). `MideaVoiceAirConditioner` used standard ASR + AEC and
+restored the expected IR database (2,093,097 bytes for the full image).
+These checks did not flash a device.
+
+The release build used the same citool-cli commit (`371c1e3`) on Windows
+and macOS. The Apple Silicon host passed all 82 Rust tests. The universal
+binary contains Intel and Apple Silicon slices. The Linux x86_64 executable
+was cross-compiled on Windows and checked for ELF architecture and dynamic
+dependencies through glibc 2.17. It was not executed on a Linux host.
+
+The local regressions covered all six clock and GPIO profiles, SD card
+handling, serial RX buffering, asynchronous Wire requests, IR database
+restoration, resource overlays, capacity errors and the learning dialog.
+
 ## v1.0.18 GPIO pinmux and interrupt regression (2026-10-27)
 
 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/tests/test_gpio_pinmux.ps1`

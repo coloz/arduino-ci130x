@@ -1765,7 +1765,6 @@ if (-not (Test-Path -LiteralPath $ciToolKitSource -PathType Leaf)) {
     $ciToolKitSource = $packagedCiToolKit
 }
 Copy-RequiredFile -Source $ciToolKitSource -DestinationDirectory $binaryOutput
-Copy-RequiredFile -Source (Join-Path $sdkRoot 'tools\code_program.exe') -DestinationDirectory $binaryOutput
 
 # Keep the source hierarchy for qualified includes and also provide a flat
 # include directory because the original project uses 88 separate -I entries.

@@ -380,7 +380,7 @@ Assert-ImageCapacity $containerSize
 
 $legacy = & $citoolPath voice-legacy --source $sourcePath
 if ($LASTEXITCODE -ne 0 -or $legacy -notin @('none', 'legacy', 'asr')) {
-    throw 'Cannot inspect legacy speech macros. Install citool-cli 1.4.2 with this SDK.'
+    throw 'Cannot inspect legacy speech macros. Install citool-cli 1.2.3 with this SDK.'
 }
 $hasResourceMacros = $legacy -ne 'none'
 $protectCommands = $legacy -eq 'asr'

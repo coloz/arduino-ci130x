@@ -2,6 +2,11 @@
 /dist/
 /package/dist*/
 /package/toolchains/*.tar.gz
+/package/toolchains/*.zip
+
+# SDK staging and experimental native archives. Keep both released library trees.
+/tools/sdk.new/
+/tools/sdk/lib-cross-host-fsections/
 
 # The full reference firmware is only an extraction source. Runtime compose
 # embeds the validated 8 KiB Bootloader and does not ship this template.
@@ -30,6 +35,10 @@ test.md
 # Local builds, test runs and Arduino intermediate files.
 .build/
 /build/
+/.temp/sketch/
+/examples/*/build/
+/libraries/*/examples/**/build/
+/tools/tests/easyvoice_1306_dev/*/build/
 __pycache__/
 *.pyc
 *.pyo
@@ -42,7 +51,14 @@ __pycache__/
 *.map
 *.user_code.bin
 *.ino.bin
+*.firmware.bin
 *.user_code.ci13xx/
+ci13xx_sdk_objects/
+ci13xx_sdk_objects.rsp
+build.options.json
+compile_commands.json
+includes.cache
+libraries.cache
 ci_voice_algorithm
 ci_voice_profile.h
 ci_voice_link.lds
@@ -56,15 +72,31 @@ ci_voice_link.lds
 **/recursos/cwsl/voice-ids.lock
 **/recursos/cwsl/voice-ids.tmp-*
 
-# Only these examples use copies of the platform's default partitions.
-# Other examples ship their own models, prompts and IR user_file_entries.
-/libraries/ChipIntelliAudio/examples/VariableNumber/recursos/*.bin
-/libraries/ChipIntelliAudio/examples/VariableNumber/recursos/cwsl/*.bin
-/libraries/ChipIntelliCWSL/examples/SerialLearning/recursos/*.bin
-/libraries/ChipIntelliCWSL/examples/SerialLearning/recursos/cwsl/*.bin
-/libraries/SD/examples/ReadWrite/recursos/*.bin
-/libraries/SD/examples/ReadWrite/recursos/cwsl/*.bin
-/libraries/ChipIntelliVoice/examples/*/recursos/*.bin
-/libraries/ChipIntelliVoice/examples/*/recursos/cwsl/*.bin
-/tools/tests/easyvoice_1306_dev/*/recursos/*.bin
-/tools/tests/easyvoice_1306_dev/*/recursos/cwsl/*.bin
+# Only the four standard filenames are copied by prepare_resources.
+# For a new example with a custom model, add its path to the exceptions below.
+**/examples/**/recursos/asr.bin
+**/examples/**/recursos/dnn.bin
+**/examples/**/recursos/user_file.bin
+**/examples/**/recursos/voice.bin
+**/examples/**/recursos/cwsl/asr.bin
+**/examples/**/recursos/cwsl/dnn.bin
+**/examples/**/recursos/cwsl/user_file.bin
+**/examples/**/recursos/cwsl/voice.bin
+/tools/tests/easyvoice_1306_dev/*/recursos/asr.bin
+/tools/tests/easyvoice_1306_dev/*/recursos/dnn.bin
+/tools/tests/easyvoice_1306_dev/*/recursos/user_file.bin
+/tools/tests/easyvoice_1306_dev/*/recursos/voice.bin
+/tools/tests/easyvoice_1306_dev/*/recursos/cwsl/asr.bin
+/tools/tests/easyvoice_1306_dev/*/recursos/cwsl/dnn.bin
+/tools/tests/easyvoice_1306_dev/*/recursos/cwsl/user_file.bin
+/tools/tests/easyvoice_1306_dev/*/recursos/cwsl/voice.bin
+
+# These bundled models and prompts differ from the platform defaults.
+!/libraries/ChipIntelliASR/examples/*/recursos/**/*.bin
+!/libraries/ChipIntelliAudio/examples/PlayVoiceId/recursos/**/*.bin
+!/libraries/ChipIntelliAudio/examples/PromptControl/recursos/**/*.bin
+!/libraries/ChipIntelliCWSL/examples/BasicLearning/recursos/cwsl/*.bin
+!/libraries/ChipIntelliIR/examples/MideaVoiceAirConditioner/recursos/*.bin
+
+# Generated from the canonical AirConditioner database by prepare_ir_database.
+/libraries/ChipIntelliIR/examples/MideaVoiceAirConditioner/recursos/user_file_entries/[[]50000]ir_data_2024_08_16.bin

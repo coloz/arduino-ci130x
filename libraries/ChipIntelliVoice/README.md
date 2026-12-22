@@ -1,6 +1,6 @@
 # ChipIntelliVoice
 
-在 aily Coder 或 Arduino 中直接声明唤醒词、命令词和提示音。本版配套 CI13XX 平台 1.2.2 和 citool-cli 1.4.2，请一起升级。建议从 [VoiceAssistant](examples/VoiceAssistant/VoiceAssistant.ino) 开始，使用本地编译。首次生成识别模型或合成语音需要登录 Aily 并联网，烧录后设备离线执行。
+在 aily Coder 或 Arduino 中直接声明唤醒词、命令词和提示音。本版配套 CI13XX 平台 1.1.0 和 citool-cli 1.2.3，请一起升级。建议从 [VoiceAssistant](examples/VoiceAssistant/VoiceAssistant.ino) 开始，使用本地编译。首次生成识别模型或合成语音需要登录 Aily 并联网，烧录后设备离线执行。
 
 ```cpp
 #include <ChipIntelliVoice.h>

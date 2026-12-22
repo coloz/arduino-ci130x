@@ -161,10 +161,12 @@ for wake words and ordinary commands. `frames` is preserved when the normal
 command path provides the original message; it is `0` for results such as wake
 words where the canonical SDK hook does not expose a frame count.
 
-Results forwarded from a learned CWSL template have no vendor ASR confidence
-or frame count, so both `score` and `frames` are reported as `0`. Use the
-`distance` field of the corresponding `CWSLRecognized` event to evaluate the
-learned-template match.
+For learned CWSL results, the forwarding path may supply `score` and `frames`
+or leave them at zero. Neither field measures template match quality. Use
+`commandId` and `wordType` on the [CWSL event](../ChipIntelliCWSL/README.md).
+The V2 decoder does not report the matched group or distance. On
+`CWSLRecognized`, `groupId == UINT16_MAX` and `distance == 0` indicate
+unavailable data.
 
 `end()` only detaches this library's result listener and clears its queue. It
 does not shut down the shared SDK because audio and other SDK services may be
@@ -211,11 +213,11 @@ where the sketch selects startup, wake, timeout and command responses.
 
 ## AEC and voice interruption
 
-The default Arduino algorithm profile enables the vendor acoustic echo
-cancellation (AEC) pipeline and keeps the microphone and ASR task running while
-a prompt is playing. Both configured wake words and commands can interrupt
-playback. This behavior is automatic; a sketch does not need to stop the prompt
-from an ASR callback.
+CI1302, CI1303, generic CI1306 and easyVoice 1306 dev default to single-mic
+ASR with acoustic echo cancellation (AEC). CI-D06GT01D defaults to dual-mic
+ASR without AEC. The AEC profiles keep the microphone and ASR task active
+during playback and enable automatic interruption by wake words and commands.
+Verify interruption on your board with a working reference signal.
 
 Use the profile-query API when a sketch must diagnose its build configuration:
 
@@ -242,15 +244,19 @@ See `File > Examples > ChipIntelliASR > BargeIn` for an interactive test.
 
 ## Pin ownership after `begin()`
 
-The selected vendor board profile configures its audio power-amplifier control
-pin during ASR initialization. Do not use that pin for an LED, GPIO, or analog
-input while the SDK is active:
+The vendor board profiles below configure the power amplifier during audio
+initialization. Avoid using their control pins for GPIO, PWM or analog input
+while the audio circuit is active.
 
 | Variant | SDK-owned pin | Arduino alias |
 | --- | --- | --- |
 | CI1302 | PC4 | `PC4`, `A0`, digital 20 |
 | CI1303 | PC4 | `PC4`, `A0`, digital 20 |
-| CI1306 | PD0 | `PD0`, digital 22 |
+| Generic CI1306 and CI-D06GT01D | PD0 | `PD0`, digital 22 |
+
+On easyVoice 1306 dev, the SDK skips PD0 amplifier control. PD0 is the
+software SPI clock. PC4 (`A0`) shares the amplifier MUTE circuit and is
+grounded through R11 on the standard board. Do not drive PC4 as an output.
 
 Other optional SDK settings can claim additional peripheral pins. In the
 packaged default profile, UART2 logging is disabled so Arduino retains UART2

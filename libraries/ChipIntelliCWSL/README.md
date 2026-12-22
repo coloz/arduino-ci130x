@@ -1,7 +1,7 @@
 # ChipIntelliCWSL
 
 `ChipIntelliCWSL` exposes the CI130X command-word self-learning engine to an
-Arduino sketch. This release pairs CI13XX platform 1.2.2 with citool-cli 1.4.2.
+Arduino sketch. This release pairs CI13XX platform 1.1.0 with citool-cli 1.2.3.
 For the low-level API, select a **Tools > Algorithm Profile > CWSL Command-Word Learning**
 profile before compiling. [ChipIntelliVoice](../ChipIntelliVoice/README.md) can
 select a learning profile automatically when it detects a learning operation.
@@ -30,8 +30,9 @@ them from `loop()` instead.
 `CWSLRecordingStarted` means that the bridge successfully queued the vendor
 record-start request; this vendor binary does not expose a physical-capture
 start callback.
-All CWSL APIs use task-only SDK services and must be called from `setup()`,
-`loop()`, or another RTOS task—not from an ISR or hardware-timer callback.
+All CWSL APIs use task-only SDK services. Call them from `setup()`, `loop()`
+or another RTOS task. Never call them from an ISR. The Arduino dispatcher
+runs `ChipIntelliTimer` user callbacks in task context.
 
 [`BasicLearning`](examples/BasicLearning/README.md) is a complete interactive
 example for CI1303 and CI1306: Chinese voice controls and prompts for one custom
@@ -153,6 +154,8 @@ requests rejected before submission return `false` without an event.
 
 The programmatic API does not require the official voice-guided learning
 prompts. Sketches can provide feedback through Serial, LEDs, displays, or the
-`ChipIntelliAudio` library in response to CWSL events. End-to-end recognition,
-template migration and persistence with production resources still need
-verification on physical boards.
+`ChipIntelliAudio` library in response to CWSL events. The
+[easyVoice 1306 dev tests](../../README.md#验证状态) covered recognition,
+reset persistence and changes to learning permissions across firmware builds
+using Voice. Verify template migration and retention for your board and
+production firmware before deployment.

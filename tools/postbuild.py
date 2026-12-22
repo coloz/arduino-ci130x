@@ -429,7 +429,7 @@ def main():
     legacy = subprocess.check_output([str(citool_path), 'voice-legacy', '--source',
                                       str(source_path)], text=True).strip()
     if legacy not in ('none', 'legacy', 'asr'):
-        raise ValueError('Cannot inspect legacy speech macros. Install citool-cli 1.4.2 with this SDK.')
+        raise ValueError('Cannot inspect legacy speech macros. Install citool-cli 1.2.3 with this SDK.')
     has_resource_macros = legacy != 'none'
     protect_commands = legacy == 'asr'
     elf_symbols = read_elf_symbols(elf_path, objcopy_path)

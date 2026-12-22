@@ -44,8 +44,8 @@ void setup() {
 ```
 
 也可以给 `begin(txPin, rxPin, timer)` 指定其他引脚。TX 必须支持 PWM，RX 必须支持
-GPIO 中断。当前 Arduino SDK 的 BLE 射频驱动固定占用 `TIMER3`，因此可选 timer 为
-0 到 2；显式请求 3 会按资源冲突拒绝。库会原子占用两个引脚、对应 PWM 和 timer；冲突时
+GPIO 中断。timer 可选 0 到 3，默认使用 `TIMER2`。启用 `USE_BLE` 时，
+BLE 射频驱动会保留 `TIMER3`，此时只能选择 0 到 2。库会一起申请两个引脚、对应 PWM 和 timer，冲突时
 初始化失败，不会改写正在使用的外设。成功接管 RX 后，库会清除该引脚原有的
 `attachInterrupt()` 回调。
 

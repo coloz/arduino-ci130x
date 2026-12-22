@@ -6,7 +6,7 @@
 请直接使用全局对象 `ChipIntelliAudio`。SDK 播放器、完成回调钩子和静音钩子都是
 芯片级单例，因此本类禁止再构造或复制第二个播放器实例。
 
-本版配套 CI13XX 平台 1.2.2 和 citool-cli 1.4.2。`playCommand(const char *)` 只查找
+本版配套 CI13XX 平台 1.1.0 和 citool-cli 1.2.3。`playCommand(const char *)` 只查找
 资源包中已有的命令词。变量数字接口拼接 `voice.bin` 中预先生成的短音频。
 如需在编译时合成语音或添加本地 MP3，请使用 [ChipIntelliVoice](../ChipIntelliVoice/README.md)。
 当前不支持直接播放 SD 卡中的 WAV 或 MP3 文件。

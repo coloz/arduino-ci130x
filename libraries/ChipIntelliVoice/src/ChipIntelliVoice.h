@@ -10,7 +10,7 @@
 #include "VoiceResources.h"
 #ifdef CI_VOICE_LEARNING
 #if CI_VOICE_BINDINGS_VERSION != 2
-#error "Voice learning needs citool-cli 1.4.2 or a compatible version. Upgrade the SDK and CLI together."
+#error "Voice learning needs citool-cli 1.2.3 or a compatible version. Upgrade the SDK and CLI together."
 #endif
 #include "VoiceLearning.h"
 #endif

@@ -58,10 +58,9 @@ arduino-cli compile --fqbn chipintelli:ci13xx:easyvoice_1306_dev --build-path .b
 arduino-cli upload --fqbn chipintelli:ci13xx:easyvoice_1306_dev --port COM30 --input-dir .build/midea libraries/ChipIntelliIR/examples/MideaVoiceAirConditioner
 ```
 
-保留 recursos 下四个语音资源文件，不要替换为平台通用资源。示例已有的
-`recursos/user_file_entries/[50000]ir_data_2024_08_16.bin` 会校验后直接使用；新建自己的
-工程时无需另行复制数据库，保留主 `.ino` 中的顶层字面量宏即可。`0` 或未定义关闭
-自动准备，只清理由钩子自动创建且未修改的数据库，保留示例原有或用户修改的资源。
+请保留 `recursos` 下四个语音资源文件。编译时，构建钩子从平台的 `AirConditioner` 示例复制并校验官方数据库，
+生成 `recursos/user_file_entries/[50000]ir_data_2024_08_16.bin`。这个副本无需提交。
+新工程保留主 `.ino` 中的顶层宏即可。将宏设为 `0` 或移除定义后，构建钩子只清理自动创建且未修改的数据库。
 aily Blockly 工程在本轮 `.temp/sketch/recursos/user_file_entries` 准备数据库。
 宏格式及文件托管规则见库 README。
 ASR/DNN 来自仓库 `ChipIntelliASR/examples/SimpleCommandPlayback` 的 CI1306 资源，命令 ID 与上表逐项对应。

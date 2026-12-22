@@ -6,8 +6,8 @@ They are selected when the Arduino **Algorithm** menu is set to either
 **Command-word self-learning CWSL + AEC/voice interruption** or its without-AEC
 compatibility profile.
 
-Run `tools/generate_cwsl_package_resources.ps1` beside the official SDK to
-reproduce them. The script merges the sample's two V00874 ASR files, G3 NLP PRO
+Run `.\tools\generate_package_resources.ps1 -Profile cwsl` from the repository
+root with the official SDK installed. The script merges the sample's two V00874 ASR files, G3 NLP PRO
 V00874 DNN, precompiled command-info entry 60000 and all 130 voice sources with
 the same vendor tools and settings as `合成分区bin文件.bat`. It refuses to copy
 an output unless its size and SHA-256 match this manifest.
