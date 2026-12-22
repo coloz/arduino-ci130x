@@ -1,117 +1,120 @@
 {
-  "packages": [
-    {
-      "name": "chipintelli",
-      "maintainer": "ChipIntelli",
-      "websiteURL": "https://document.chipintelli.com/",
-      "email": "support@chipintelli.com",
-      "help": {
-        "online": "https://document.chipintelli.com/"
-      },
-      "platforms": [
-        {
-          "name": "ChipIntelli CI130X Arduino",
-          "architecture": "ci13xx",
-          "version": "1.0.19",
-          "category": "Contributed",
-          "url": "https://github.com/coloz/arduino-ci130x/releases/download/v1.0.19/arduino-ci130x-1.0.19.zip",
-          "archiveFileName": "arduino-ci130x-1.0.19.zip",
-          "checksum": "SHA-256:8c35f8b452342dce50653f4b0d0f2c739a109d2ed4838da5d3ec630a098aaf38",
-          "size": "45323802",
-          "boards": [
-            {
-              "name": "ChipIntelli CI1302 (SSOP24, 2 MB)"
-            },
-            {
-              "name": "ChipIntelli CI1303 (SSOP24, 4 MB)"
-            },
-            {
-              "name": "ChipIntelli CI1306 (QFN40, 4 MB)"
-            },
-            {
-              "name": "ChipIntelli CI-D06GT01D Dev Board (CI1306, 4 MB)"
-            },
-            {
-              "name": "easyVoice 1306 dev (CI1306, 4 MB)"
-            }
-          ],
-          "toolsDependencies": [
-            {
-              "packager": "chipintelli",
-              "name": "riscv-gcc",
-              "version": "9.2.0"
-            },
-            {
-              "packager": "chipintelli",
-              "name": "citool-cli",
-              "version": "1.2.2"
-            }
-          ]
-        }
-      ],
-      "tools": [
-        {
-          "name": "riscv-gcc",
-          "version": "9.2.0",
-          "systems": [
-            {
-              "host": "x86_64-mingw32",
-              "url": "https://github.com/coloz/arduino-ci130x/releases/download/v1.0.10/riscv-nuclei-elf-gcc-9.2.0-windows.zip",
-              "archiveFileName": "riscv-nuclei-elf-gcc-9.2.0-windows.zip",
-              "checksum": "SHA-256:f5e11a1fb9fe806ed68cf0c5e3db9356d61314137f1ef3bc430a447fc832ba4b",
-              "size": "139798725"
-            },
-            {
-              "host": "x86_64-pc-linux-gnu",
-              "url": "https://github.com/coloz/arduino-ci130x/releases/download/v1.0.10/riscv-nuclei-elf-gcc-9.2.0-linux-x86_64.tar.gz",
-              "archiveFileName": "riscv-nuclei-elf-gcc-9.2.0-linux-x86_64.tar.gz",
-              "checksum": "SHA-256:2e24642906cd0c11ff1cc85ebd1b058d18ea75893f9c62f7077c7a65374ca268",
-              "size": "147292270"
-            },
-            {
-              "host": "arm64-apple-darwin",
-              "url": "https://github.com/coloz/arduino-ci130x/releases/download/v1.0.10/riscv-nuclei-elf-gcc-9.2.0-macos-arm64.tar.gz",
-              "archiveFileName": "riscv-nuclei-elf-gcc-9.2.0-macos-arm64.tar.gz",
-              "checksum": "SHA-256:29b22c8db6a555e86e64d79d61c4275b0451f97ccb652eda55fee86a6a694221",
-              "size": "133199187"
-            }
-          ]
-        },
-        {
-          "name": "citool-cli",
-          "version": "1.2.2",
-          "systems": [
-            {
-              "host": "x86_64-mingw32",
-              "url": "https://github.com/coloz/arduino-ci130x/releases/download/citool-cli-v1.2.2/citool-cli-1.2.2-windows-x86_64.zip",
-              "archiveFileName": "citool-cli-1.2.2-windows-x86_64.zip",
-              "checksum": "SHA-256:e6bc7b7bb1cc2557b185440ccda8688219dba8f2a236d22e5235dbabe9ac8ffe",
-              "size": "1966259"
-            },
-            {
-              "host": "x86_64-apple-darwin",
-              "url": "https://github.com/coloz/arduino-ci130x/releases/download/citool-cli-v1.2.2/citool-cli-1.2.2-macos-universal.tar.gz",
-              "archiveFileName": "citool-cli-1.2.2-macos-universal.tar.gz",
-              "checksum": "SHA-256:44caacf0d4e832ca2edcb047ef2deaaec0393262b63fd233ac65d18d91ab6e50",
-              "size": "3643115"
-            },
-            {
-              "host": "arm64-apple-darwin",
-              "url": "https://github.com/coloz/arduino-ci130x/releases/download/citool-cli-v1.2.2/citool-cli-1.2.2-macos-universal.tar.gz",
-              "archiveFileName": "citool-cli-1.2.2-macos-universal.tar.gz",
-              "checksum": "SHA-256:44caacf0d4e832ca2edcb047ef2deaaec0393262b63fd233ac65d18d91ab6e50",
-              "size": "3643115"
-            },
-            {
-              "host": "x86_64-pc-linux-gnu",
-              "url": "https://github.com/coloz/arduino-ci130x/releases/download/citool-cli-v1.2.2/citool-cli-1.2.2-linux-x86_64.tar.gz",
-              "archiveFileName": "citool-cli-1.2.2-linux-x86_64.tar.gz",
-              "checksum": "SHA-256:cc763817e6071a7ad4b74321b1d55a7232762910d7ef1a9a320162bfbe1451cd",
-              "size": "1956152"
-            }
-          ]
-        }
-      ]
-    }
-  ]
+    "packages":  [
+                     {
+                         "name":  "chipintelli",
+                         "maintainer":  "ChipIntelli",
+                         "websiteURL":  "https://www.chipintelli.com/zh-cn/",
+                         "email":  "support@chipintelli.com",
+                         "help":  {
+                                      "online":  "https://document.chipintelli.com/"
+                                  },
+                         "platforms":  [
+                                           {
+                                               "name":  "ChipIntelli CI130X Arduino",
+                                               "architecture":  "ci13xx",
+                                               "version":  "1.1.0",
+                                               "category":  "Contributed",
+                                               "help":  {
+                                                            "online":  "https://document.chipintelli.com/"
+                                                        },
+                                               "url":  "https://github.com/coloz/arduino-ci130x/releases/download/v1.1.0/arduino-ci130x-1.1.0.zip",
+                                               "archiveFileName":  "arduino-ci130x-1.1.0.zip",
+                                               "checksum":  "SHA-256:2c33b0a0c40f81069f5d513b6407a9d4a843cb0742d3185f627465cafbd43f04",
+                                               "size":  "38990730",
+                                               "boards":  [
+                                                              {
+                                                                  "name":  "ChipIntelli CI1302 (SSOP24, 2 MB)"
+                                                              },
+                                                              {
+                                                                  "name":  "ChipIntelli CI1303 (SSOP24, 4 MB)"
+                                                              },
+                                                              {
+                                                                  "name":  "ChipIntelli CI1306 (QFN40, 4 MB)"
+                                                              },
+                                                              {
+                                                                  "name":  "ChipIntelli CI-D06GT01D Dev Board (CI1306, 4 MB)"
+                                                              },
+                                                              {
+                                                                  "name":  "easyVoice 1306 dev (CI1306, 4 MB)"
+                                                              }
+                                                          ],
+                                               "toolsDependencies":  [
+                                                                         {
+                                                                             "packager":  "chipintelli",
+                                                                             "name":  "riscv-gcc",
+                                                                             "version":  "9.2.0"
+                                                                         },
+                                                                         {
+                                                                             "packager":  "chipintelli",
+                                                                             "name":  "citool-cli",
+                                                                             "version":  "1.2.3"
+                                                                         }
+                                                                     ]
+                                           }
+                                       ],
+                         "tools":  [
+                                       {
+                                           "name":  "riscv-gcc",
+                                           "version":  "9.2.0",
+                                           "systems":  [
+                                                           {
+                                                               "host":  "x86_64-mingw32",
+                                                               "url":  "https://github.com/coloz/arduino-ci130x/releases/download/v1.0.10/riscv-nuclei-elf-gcc-9.2.0-windows.zip",
+                                                               "archiveFileName":  "riscv-nuclei-elf-gcc-9.2.0-windows.zip",
+                                                               "checksum":  "SHA-256:f5e11a1fb9fe806ed68cf0c5e3db9356d61314137f1ef3bc430a447fc832ba4b",
+                                                               "size":  "139798725"
+                                                           },
+                                                           {
+                                                               "host":  "x86_64-pc-linux-gnu",
+                                                               "url":  "https://github.com/coloz/arduino-ci130x/releases/download/v1.0.10/riscv-nuclei-elf-gcc-9.2.0-linux-x86_64.tar.gz",
+                                                               "archiveFileName":  "riscv-nuclei-elf-gcc-9.2.0-linux-x86_64.tar.gz",
+                                                               "checksum":  "SHA-256:2e24642906cd0c11ff1cc85ebd1b058d18ea75893f9c62f7077c7a65374ca268",
+                                                               "size":  "147292270"
+                                                           },
+                                                           {
+                                                               "host":  "arm64-apple-darwin",
+                                                               "url":  "https://github.com/coloz/arduino-ci130x/releases/download/v1.0.10/riscv-nuclei-elf-gcc-9.2.0-macos-arm64.tar.gz",
+                                                               "archiveFileName":  "riscv-nuclei-elf-gcc-9.2.0-macos-arm64.tar.gz",
+                                                               "checksum":  "SHA-256:29b22c8db6a555e86e64d79d61c4275b0451f97ccb652eda55fee86a6a694221",
+                                                               "size":  "133199187"
+                                                           }
+                                                       ]
+                                       },
+                                       {
+                                           "name":  "citool-cli",
+                                           "version":  "1.2.3",
+                                           "systems":  [
+                                                           {
+                                                               "host":  "x86_64-mingw32",
+                                                               "url":  "https://github.com/coloz/arduino-ci130x/releases/download/citool-cli-v1.2.3/citool-cli-1.2.3-windows-x86_64.zip",
+                                                               "archiveFileName":  "citool-cli-1.2.3-windows-x86_64.zip",
+                                                               "checksum":  "SHA-256:ab21fc23c3a32de753f5716b97dba9ce09b7bf856e11b0d81a4bbcf1fb91bb6b",
+                                                               "size":  "1996428"
+                                                           },
+                                                           {
+                                                               "host":  "x86_64-apple-darwin",
+                                                               "url":  "https://github.com/coloz/arduino-ci130x/releases/download/citool-cli-v1.2.3/citool-cli-1.2.3-macos-universal.tar.gz",
+                                                               "archiveFileName":  "citool-cli-1.2.3-macos-universal.tar.gz",
+                                                               "checksum":  "SHA-256:7373573f6f800ef0ceeded18866004486b0e0b75552012361a366065cf12837f",
+                                                               "size":  "3835814"
+                                                           },
+                                                           {
+                                                               "host":  "arm64-apple-darwin",
+                                                               "url":  "https://github.com/coloz/arduino-ci130x/releases/download/citool-cli-v1.2.3/citool-cli-1.2.3-macos-universal.tar.gz",
+                                                               "archiveFileName":  "citool-cli-1.2.3-macos-universal.tar.gz",
+                                                               "checksum":  "SHA-256:7373573f6f800ef0ceeded18866004486b0e0b75552012361a366065cf12837f",
+                                                               "size":  "3835814"
+                                                           },
+                                                           {
+                                                               "host":  "x86_64-pc-linux-gnu",
+                                                               "url":  "https://github.com/coloz/arduino-ci130x/releases/download/citool-cli-v1.2.3/citool-cli-1.2.3-linux-x86_64.tar.gz",
+                                                               "archiveFileName":  "citool-cli-1.2.3-linux-x86_64.tar.gz",
+                                                               "checksum":  "SHA-256:8d1eb736866ae60ec37e75087eed36beac4a103d116eb8f9fe9694987d0b979d",
+                                                               "size":  "2043089"
+                                                           }
+                                                       ]
+                                       }
+                                   ]
+                     }
+                 ]
 }

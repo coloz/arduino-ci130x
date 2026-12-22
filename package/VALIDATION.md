@@ -3,7 +3,22 @@
 These records describe past releases and the automation used at the time.
 For current releases, follow the [local packaging and manual publishing steps](README.md#manual-github-release).
 
-## v1.1.0 local platform verification (2026-12-22)
+## v1.1.0 release verification (2026-12-22)
+
+Arduino CLI 1.5.1 installed [CI130X 1.1.0](https://github.com/coloz/arduino-ci130x/releases/tag/v1.1.0)
+in a fresh Windows data directory using the published index. It downloaded
+the platform and [citool-cli 1.2.3](https://github.com/coloz/arduino-ci130x/releases/tag/citool-cli-v1.2.3)
+from GitHub and reused the verified GCC 9.2.0 archive. Both examples below
+built again from this installation without tool path overrides. The IR
+preparation suite passed 61 checks, including a 239-character Windows path.
+
+All three CLI archives and their checksum files matched the public downloads.
+The macOS download passed signature checks and reported `citool-cli 1.2.3`
+under both native arm64 and Rosetta x86_64. The CLI release tag `72464ee`
+adds portable archive permissions and removes host owner metadata from tar
+entries. Its executable sources match `371c1e3`.
+
+### Local checks
 
 The platform metadata, package builder default and index template agree on
 `1.1.0`. On Windows, the local packaging functions produced
