@@ -205,6 +205,8 @@ public:
    *       read() 只消费识别结果，使用生命周期事件时应通过 tick() 派发。
    */
   bool tick();
+  /** Drop queued recognition and lifecycle events during an exclusive voice dialog. */
+  void discardPending();
 
   /**
    * @brief 查询轮询队列中是否至少有一条待读结果。

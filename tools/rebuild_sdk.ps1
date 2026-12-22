@@ -646,6 +646,14 @@ void audio_play_set_vol_gain(int32_t gain)
     }
 #endif
     g_audio_play_gain = gain;
+#if defined(CI_ARDUINO_CORE)
+    /* A gain change can come from the SDK itself between two Arduino ticks. */
+    extern void chipintelli_audio_gain_zero(void) __attribute__((weak));
+    if (gain <= 0 && chipintelli_audio_gain_zero != NULL)
+    {
+        chipintelli_audio_gain_zero();
+    }
+#endif
 '@.TrimEnd("`r", "`n") `
     -ExpectedCount 1 `
     -Description "add the Arduino audio-mute hook to $audioPlayDeviceSourcePath"

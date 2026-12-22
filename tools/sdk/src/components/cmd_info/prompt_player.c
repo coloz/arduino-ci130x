@@ -45,6 +45,7 @@ typedef struct voice_play_info_st
     play_done_callback_t play_done_callback;    //!播放结束的回调函数;
 #if defined(CI_ARDUINO_CORE)
     uint8_t voice_sequence_number;
+    uint32_t completion_token;
     uint32_t voice_sequence_list[CI_ARDUINO_VOICE_SEQUENCE_COUNT];
 #endif
 }voice_play_info_t;
@@ -348,7 +349,17 @@ static void combination_callback(int32_t play_cb_state)
             resume_asr();
             if (voice_play_info.play_done_callback)     
             {                
-                voice_play_info.play_done_callback(voice_play_info.cmd_handle);
+                cmd_handle_t completed = voice_play_info.cmd_handle;
+#if defined(CI_ARDUINO_CORE)
+                /* Raw Arduino sequences have no command handle. A nonzero
+                 * token is returned only for a normal decoder completion.
+                 * Errors, queue cleanup and preemption leave it null. */
+                if (voice_play_info.select_index == -3 && play_cb_state == 0)
+                {
+                    completed = (cmd_handle_t)(uintptr_t)voice_play_info.completion_token;
+                }
+#endif
+                voice_play_info.play_done_callback(completed);
             }
         }
         
@@ -569,11 +580,12 @@ uint32_t prompt_play_by_voice_id(uint16_t voice_id, play_done_callback_t play_do
  * group starts; clips inside the group never preempt one another. One
  * completion callback is emitted for the complete group.
  */
-uint32_t ci_arduino_prompt_play_voice_sequence(
+uint32_t ci_arduino_prompt_play_tracked_sequence(
             const uint16_t *voice_ids,
             uint8_t number,
             play_done_callback_t play_done_callback,
-            bool preemptive)
+            bool preemptive,
+            uint32_t completion_token)
 {
     uint32_t ret = 1;
     if (prompt_player.semaphore == NULL)
@@ -606,6 +618,7 @@ uint32_t ci_arduino_prompt_play_voice_sequence(
     voice_play_info.start_index = 0;
     voice_play_info.end_index = 0;
     voice_play_info.select_index = -3;
+    voice_play_info.completion_token = completion_token;
     voice_play_info.play_done_callback = play_done_callback;
     voice_play_info.voice_sequence_number = number;
     if (get_voice_addr_by_id((uint16_t *)voice_ids,
@@ -691,6 +704,12 @@ uint32_t ci_arduino_prompt_play_voice_sequence(
 
     prompt_player_unlock();
     return 0;
+}
+
+uint32_t ci_arduino_prompt_play_voice_sequence(const uint16_t *voice_ids,
+            uint8_t number, play_done_callback_t callback, bool preemptive)
+{
+    return ci_arduino_prompt_play_tracked_sequence(voice_ids, number, callback, preemptive, 0);
 }
 #endif
 

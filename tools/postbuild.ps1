@@ -275,6 +275,17 @@ if (-not [Environment]::Is64BitOperatingSystem) {
 }
 
 $elfPath = (Resolve-Path -LiteralPath $Elf).Path
+$buildRoot = Split-Path -Parent $elfPath
+$algorithmFile = Join-Path $buildRoot 'ci_voice_algorithm'
+$learning = $false
+if (Test-Path -LiteralPath $algorithmFile) {
+    $Algorithm = [IO.File]::ReadAllText($algorithmFile).Trim()
+    if ($Algorithm -notin @('aec','null','cwsl','cwsl_aec')) { throw 'Invalid Voice profile' }
+    $learning = [IO.File]::ReadAllText((Join-Path $buildRoot 'ci_voice_profile.h')).Contains('CI_VOICE_LEARNING')
+    if ($Chip -eq 'ci1302' -and $Algorithm -in @('cwsl','cwsl_aec')) {
+        $MaxUserCodeSize = [Math]::Min($MaxUserCodeSize, [long]233472)
+    }
+}
 $sourcePath = Resolve-ArduinoSource -Path $Source
 $assetRoot = Get-ArduinoAssetRoot -SourcePath $sourcePath
 $objcopyCandidate = $Objcopy
@@ -367,19 +378,63 @@ function Assert-ImageCapacity([long]$Size) {
 }
 Assert-ImageCapacity $containerSize
 
-$resourceMacroPattern = '^\s*#define\s+(?:VOICEMP3|VOICE|WAKEWORD|COMMAND)[0-9]+\s+'
-$hasResourceMacros = [bool](Select-String `
-        -LiteralPath $sourcePath `
-        -Pattern $resourceMacroPattern `
-        -Encoding UTF8 `
-        -Quiet)
+$legacy = & $citoolPath voice-legacy --source $sourcePath
+if ($LASTEXITCODE -ne 0 -or $legacy -notin @('none', 'legacy', 'asr')) {
+    throw 'Cannot inspect legacy speech macros. Install citool-cli 1.4.2 with this SDK.'
+}
+$hasResourceMacros = $legacy -ne 'none'
+$protectCommands = $legacy -eq 'asr'
 $elfSymbols = & $nmPath $elfPath 2>&1
 if ($LASTEXITCODE -ne 0) {
     throw "nm failed while inspecting audio playback usage (exit code $LASTEXITCODE)"
 }
 $usesVariableNumberVoices = [bool]($elfSymbols -match 'playLocalizedNumber')
-$needsGeneratedResources = $hasResourceMacros -or $usesVariableNumberVoices
+$hasVoiceRecords = [bool]($elfSymbols -match 'CiVoiceMetaE')
+if ($hasVoiceRecords -and $hasResourceMacros) {
+    throw 'Do not mix Voice declarations and legacy WAKEWORD/COMMAND/VOICE macros in one sketch.'
+}
+if ($hasVoiceRecords) {
+    $metadata = Join-Path $stagingRoot 'speech.dat'
+    $plan = Join-Path $stagingRoot 'speech.json'
+    # Give objcopy an explicit destination so it never rewrites the ELF.
+    $dumpArgs = @('--dump-section', ".ci_voice=$metadata")
+    if ($learning) {
+        $blank = Join-Path $stagingRoot 'blank.ids'
+        $dumpArgs += @('--dump-section', ".ci_voice_ids=$blank")
+    }
+    & $objcopyPath @dumpArgs -O binary $elfPath $hostImage
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot extract Voice metadata.' }
+    $prepareArgs = @('prepare', '--metadata', $metadata, '--output', $plan)
+    if ($usesVariableNumberVoices) { $prepareArgs += '--numbers' }
+    if ($learning) { $prepareArgs += @('--bindings', (Join-Path $assetRoot 'recursos/cwsl/voice-ids.json')) }
+    & $citoolPath @prepareArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Invalid Voice resource plan.' }
+    $speechPlan = Get-Content -LiteralPath $plan -Raw -Encoding UTF8 | ConvertFrom-Json
+    $protectCommands = $speechPlan.commands.Count -gt 0
+    if ($learning) {
+        $ids = Join-Path $stagingRoot 'speech.ids'
+        if ((Get-Item -LiteralPath $ids).Length -ne (Get-Item -LiteralPath $blank).Length) {
+            throw 'Voice command table size mismatch. Clean the build directory.'
+        }
+        & $objcopyPath --update-section ".ci_voice_ids=$ids" -O binary $elfPath $hostImage
+        if ($LASTEXITCODE -ne 0 -or (Get-Item -LiteralPath $hostImage).Length -ne $hostImageSize) {
+            throw 'Cannot install Voice learning IDs in the host image.'
+        }
+    }
+}
+$needsGeneratedResources = $hasResourceMacros -or $usesVariableNumberVoices -or $hasVoiceRecords
 if ($needsGeneratedResources) {
+    if ($protectCommands) {
+        foreach ($dir in $userFileEntryDirectories) {
+            if (Test-Path -LiteralPath $dir -PathType Container) {
+                foreach ($file in Get-ChildItem -LiteralPath $dir -File -Filter '*.bin') {
+                    if ($file.Name -match '^\[0*60000\]') {
+                        throw "Cannot replace generated ASR command table [60000] with $($file.FullName)"
+                    }
+                }
+            }
+        }
+    }
     $generatedResources = Join-Path $stagingRoot 'generated_resources'
     New-Item -ItemType Directory -Path $generatedResources | Out-Null
     foreach ($resource in $resourceFiles.GetEnumerator()) {
@@ -387,13 +442,14 @@ if ($needsGeneratedResources) {
     }
 
     $generationReasons = [System.Collections.Generic.List[string]]::new()
+    if ($hasVoiceRecords) { $generationReasons.Add('Voice calls') }
     if ($hasResourceMacros) {
         $generationReasons.Add('source resource macros')
     }
     if ($usesVariableNumberVoices) {
         $generationReasons.Add('variable-number playback')
     }
-    Write-Host "CI13XX $($generationReasons -join ' and ') found; generating resources through ci-service."
+    Write-Host "CI13XX $($generationReasons -join ' and ') found; preparing speech resources."
 
     $generateArguments = @(
         'generate',
@@ -403,6 +459,7 @@ if ($needsGeneratedResources) {
         '--chip', $Chip,
         '--output', $generatedResources
     )
+    if ($hasVoiceRecords) { $generateArguments += @('--plan', $plan) }
     & $citoolPath @generateArguments
     if ($LASTEXITCODE -ne 0) {
         throw "citool-cli generate failed with exit code $LASTEXITCODE"
@@ -438,6 +495,7 @@ if ($existingEntryDirectories.Count -gt 0) {
     $effectiveUserFile = Join-Path $stagingRoot 'user_file.bin'
     $mergeArguments = @{
         BaseUserFile = $resourceFiles.UserFile
+        ProtectCommands = $protectCommands
         EntriesDirectory = $existingEntryDirectories[0]
         Output = $effectiveUserFile
     }

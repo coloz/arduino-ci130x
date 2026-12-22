@@ -436,19 +436,9 @@ static void cwsl_arduino_run_reset(
     }
 }
 
-static int cwsl_arduino_claim_operation(cwsl_arduino_operation_t *operation,
-                                        cwsl_app_mode_t app_mode,
-                                        uint32_t command_id,
-                                        uint16_t group_id,
-                                        cwsl_word_type_t word_type,
-                                        cwsl_arduino_operation_t *snapshot)
+static int cwsl_arduino_idle_locked(void)
 {
-    int claimed = 0;
-
-    taskENTER_CRITICAL();
-    if (cwsl_app.app_mode == CWSL_APP_REC &&
-        (app_mode != CWSL_APP_REG ||
-         !sg_arduino_learning_rearm_blocked) &&
+    return cwsl_app.app_mode == CWSL_APP_REC &&
         !sg_arduino_learning.active &&
         !sg_arduino_delete.active &&
         !sg_official.learning_active &&
@@ -460,7 +450,30 @@ static int cwsl_arduino_claim_operation(cwsl_arduino_operation_t *operation,
         !sg_arduino_progress_in_progress &&
         !sg_arduino_record_end_in_progress &&
         !sg_arduino_transition &&
-        !sg_arduino_reset_pending)
+        !sg_arduino_reset_pending;
+}
+
+int ci_arduino_cwsl_admission(int recording)
+{
+    int status;
+    taskENTER_CRITICAL();
+    status = recording && sg_arduino_learning_rearm_blocked ? -1 : cwsl_arduino_idle_locked();
+    taskEXIT_CRITICAL();
+    return status;
+}
+
+static int cwsl_arduino_claim_operation(cwsl_arduino_operation_t *operation,
+                                        cwsl_app_mode_t app_mode,
+                                        uint32_t command_id,
+                                        uint16_t group_id,
+                                        cwsl_word_type_t word_type,
+                                        cwsl_arduino_operation_t *snapshot)
+{
+    int claimed = 0;
+
+    taskENTER_CRITICAL();
+    if (cwsl_arduino_idle_locked() &&
+        (app_mode != CWSL_APP_REG || !sg_arduino_learning_rearm_blocked))
     {
         memset(operation, 0, sizeof(*operation));
         operation->active = 1;
@@ -1257,23 +1270,90 @@ static int cwsl_arduino_command_matches_type(uint32_t command_id,
            ((word_type == CMD_WORD) && !is_wakeup);
 }
 
-static int cwsl_arduino_template_exists(uint32_t command_id,
-                                        uint16_t group_id,
-                                        cwsl_word_type_t word_type)
+static int cwsl_arduino_template_count(uint32_t command_id,
+                                       uint16_t group_id,
+                                       cwsl_word_type_t word_type)
 {
     uint8_t indices[CWSL_MAX_TPL_NUM];
     int count = cwsl_tm_get_words_index(indices,
                                         CWSL_MAX_TPL_NUM,
                                         group_id,
                                         word_type);
+    if (count < 0 || count > CWSL_MAX_TPL_NUM) return -1;
+    int matches = 0;
     for (int index = 0; index < count; ++index)
     {
-        if (cwsl_tm_get_tpl_cmd_id_by_index(indices[index]) == command_id)
-        {
-            return 1;
-        }
+        uint32_t id = cwsl_tm_get_tpl_cmd_id_by_index(indices[index]);
+        if (id == UINT32_MAX) return -1;
+        if (id == command_id) ++matches;
+    }
+    return matches;
+}
+
+static int cwsl_arduino_template_exists(uint32_t command_id,
+                                        uint16_t group_id,
+                                        cwsl_word_type_t word_type)
+{
+    return cwsl_arduino_template_count(command_id, group_id, word_type) > 0;
+}
+
+int ci_arduino_cwsl_has_template(uint32_t command_id, uint16_t group_id,
+                                 uint8_t word_type)
+{
+    if (group_id > UINT8_MAX || !cwsl_arduino_command_matches_type(command_id, (cwsl_word_type_t)word_type))
+        return -1;
+    /* Recognition does not report a group. Do not create another template
+     * for the same ID while a template from an older binding still exists. */
+    int count = cwsl_arduino_template_count(command_id, UINT16_MAX, ALL_WORD);
+    if (count == 0) return 0;
+    return count == 1 && cwsl_arduino_template_exists(command_id, group_id,
+                                                     (cwsl_word_type_t)word_type) ? 1 : -1;
+}
+
+#if defined(CI_VOICE_LEARNING)
+/* Only a learned phrase with a matching ID, type and group may reach ASR.
+ * Older sketches use group zero. Voice reserves nonzero groups. */
+__attribute__((used, section(".ci_voice_anchor"))) static const uint16_t voice_count = 0;
+extern const volatile uint16_t __ci_voice_bindings[];
+static int voice_template_matches(uint16_t id, cwsl_word_type_t type)
+{
+    for (unsigned i = 0; i < __ci_voice_bindings[0]; ++i)
+    {
+        if (__ci_voice_bindings[2*i+1] != id) continue;
+        uint16_t tag = __ci_voice_bindings[2*i+2];
+        if (!(tag & 255) || (tag >> 8) != (type == WAKEUP_WORD)) return 0;
+        /* The decoder returns only an ID. A second template for this ID
+         * makes the source ambiguous, even if one group matches. Inspect
+         * the bounded in-memory index while its owner cannot change it. */
+        taskENTER_CRITICAL();
+        int match = cwsl_arduino_idle_locked() &&
+                    cwsl_arduino_template_count(id, UINT16_MAX, ALL_WORD) == 1 &&
+                    cwsl_arduino_template_exists(id, tag & 255, type);
+        taskEXIT_CRITICAL();
+        return match;
     }
     return 0;
+}
+#endif
+
+int ci_arduino_cwsl_accept_recognition(void *cmd_handle, uint32_t distance)
+{
+    if (cmd_handle == (cmd_handle_t)INVALID_HANDLE || cmd_handle == NULL) return 0;
+#if defined(CI_VOICE_STANDARD)
+    /* The linker sets this absolute symbol to 1 only for sketches without
+     * Voice ASR slots. A missing policy also disables learned dispatch. */
+    extern const uint8_t __ci_allow_legacy_cwsl[] __attribute__((weak));
+    if (!__ci_allow_legacy_cwsl) return 0;
+#endif
+    uint16_t id = cmd_info_get_command_id(cmd_handle);
+    if (id == UINT16_MAX) return 0;
+    cwsl_word_type_t type = cmd_info_is_wakeup_word(cmd_handle) ? WAKEUP_WORD : CMD_WORD;
+#if defined(CI_VOICE_LEARNING)
+    if (!voice_template_matches(id, type)) return 0;
+#endif
+    chipintelli_cwsl_notify_event(CI_ARDUINO_CWSL_EVENT_RECOGNIZED, id, UINT16_MAX,
+                                 (uint8_t)type, 0, 0, distance);
+    return 1;
 }
 
 static int cwsl_arduino_delete_target_valid(uint32_t command_id,
@@ -1601,6 +1681,11 @@ int ci_arduino_cwsl_get_remaining_templates(void)
 int ci_arduino_cwsl_get_max_templates(void)
 {
     return cwsl_tm_get_max_tpl_number();
+}
+
+int ci_arduino_cwsl_get_max_wake_words(void)
+{
+    return CWSL_WAKEUP_NUMBER;
 }
 
 void cwsl_app_delete_prev_word(void)
@@ -2425,38 +2510,7 @@ int on_cwsl_delete_successed()
 int on_cwsl_rgz_successed(uint16_t cmd_id, uint32_t distance)
 {
     cmd_handle_t cmd_handle = cmd_info_find_command_by_id(cmd_id);
-    cwsl_arduino_operation_t recognition = {
-        .active = 1,
-        .cancel_requested = 0,
-        .command_id = cmd_id,
-        .group_id = UINT16_MAX,
-        .word_type = CMD_WORD,
-    };
-
-    if (cmd_handle != (cmd_handle_t)INVALID_HANDLE && cmd_handle != NULL)
-    {
-        recognition.word_type = cmd_info_is_wakeup_word(cmd_handle)
-                                    ? WAKEUP_WORD
-                                    : CMD_WORD;
-    }
-    else if (cwsl_arduino_template_exists(cmd_id,
-                                           UINT16_MAX,
-                                           WAKEUP_WORD))
-    {
-        recognition.word_type = WAKEUP_WORD;
-    }
-
-    cwsl_arduino_notify(&recognition,
-                        CI_ARDUINO_CWSL_EVENT_RECOGNIZED,
-                        0,
-                        0,
-                        distance);
-
-    if (cmd_handle == (cmd_handle_t)INVALID_HANDLE || cmd_handle == NULL)
-    {
-        ci_logerr(LOG_CWSL, "CWSL result has no cmd_info entry: %d\n", cmd_id);
-        return -1;
-    }
+    if (!ci_arduino_cwsl_accept_recognition(cmd_handle, distance)) return -1;
 
     /* CWSL has no ASR PCM/score/frame values; publish explicit neutral values. */
     sys_msg_t send_msg = {0};

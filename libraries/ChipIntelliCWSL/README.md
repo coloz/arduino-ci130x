@@ -1,22 +1,25 @@
 # ChipIntelliCWSL
 
 `ChipIntelliCWSL` exposes the CI130X command-word self-learning engine to an
-Arduino sketch. Select a **Tools > Algorithm Profile > CWSL Command-Word Learning**
-profile before compiling.
+Arduino sketch. This release pairs CI13XX platform 1.2.2 with citool-cli 1.4.2.
+For the low-level API, select a **Tools > Algorithm Profile > CWSL Command-Word Learning**
+profile before compiling. [ChipIntelliVoice](../ChipIntelliVoice/README.md) can
+select a learning profile automatically when it detects a learning operation.
 `begin()` returns `false` under the standard offline-ASR profile. Use
-`errorString()` whenever a Boolean operation fails; it distinguishes profile
-and SDK startup failures from runtime request rejection.
+`errorString()` to distinguish profile and SDK startup failures from runtime
+request rejection.
 
-Learning is asynchronous. `learnCommand()` or `learnWakeWord()` starts audio
-capture and returns immediately. Poll events with `read()` or install an
+Learning is asynchronous. A successful `learnCommand()` or `learnWakeWord()`
+queues a request. Poll events with `read()` or install an
 `onEvent()` callback. The two delivery paths are independent, so applications
 normally choose one. Vendor SDK tasks only copy events into fixed, zero-wait
 queues; callbacks execute later in the Arduino event dispatcher and therefore
 do not block the capture/recognition task. Keep callbacks bounded because they
 share the dispatcher.
 
-Each queue holds 15 complete events. New events are discarded when a queue is
-full; draining the polling queue in every `loop()` keeps terminal events visible.
+Each queue holds 15 complete events. When full, a terminal learning or deletion
+event evicts the oldest event. Other new events are discarded. Drain the
+polling queue in every `loop()` to keep terminal events visible.
 `droppedReadEvents()` and `droppedCallbackEvents()` diagnose each path;
 `droppedEvents()` is their combined compatibility counter. A callback-only
 application may let the unused read queue fill, so it should inspect
@@ -80,11 +83,12 @@ Serial.println(ChipIntelliCWSL.pendingEvents());
 until this library instance has completed `begin()`. `clearEvents()` discards
 only the polling backlog; it does not cancel learning, deletion, or callbacks.
 
-`attempt` and `result` are meaningful for learning attempt and terminal
-learning events. `distance` is meaningful for `CWSLRecognized`. Delete and
-recognition events otherwise leave non-applicable fields at neutral values;
-the recognized template's `groupId` is the special value `UINT16_MAX` because
-the vendor recognition callback does not report it.
+`attempt` and `result` describe learning attempts and terminal learning
+events. For a `CWSLRecognized` event, use `commandId` and `wordType`. The V2
+decoder does not identify the matched template's group or expose a matching
+distance. The bridge reports `groupId == UINT16_MAX` and `distance == 0`.
+Both values mean unavailable. Do not interpret zero as an exact match or use
+these fields to select an action or assess recognition quality.
 
 The command ID passed to a learning call must already exist in the active
 `cmd_info` resource. `learnWakeWord()` accepts only a command marked as a wake
@@ -98,14 +102,32 @@ IDs 199 through 208 return `false`. The vendor ABI exposes one success/failure
 result rather than a detailed rejection code, so runtime failures use
 `Error::RequestRejected`; its `errorString()` lists the relevant checks.
 
-Templates are stored by the vendor NVDATA manager and survive reset. The
-packaged profile reserves 16 templates; the underlying engine supports up to
-32. The vendor flow permits two alternative learned wake phrases to map to the
-same wake-command/group pair. A normal command/group pair remains unique and
-must be erased before it is learned again. CWSL is incompatible with
-`MULT_INTENT > 1` in this SDK.
-The vendor recognition callback does not report the stored group, so
-`CWSLRecognized` events use `UINT16_MAX` for `groupId`.
+The vendor NVDATA manager retains templates across normal resets. The packaged
+profile permits **16 templates in total, including at most two wake templates**
+across all sketches. A new wake template needs both a free slot and a free
+wake slot. Check `remainingTemplates()` and `wakeWordCount()`. The low-level
+vendor flow permits two wake templates for the same wake-command/group pair.
+A normal command/group pair remains unique and must be erased before learning
+it again. `eraseAll()` clears templates from every sketch without confirmation.
+CWSL is incompatible with `MULT_INTENT > 1` in this SDK.
+
+### Recognition in Voice projects
+
+The decoder checks learned results before posting them to ASR. In Voice
+learning projects the current firmware must explicitly allow learning for the
+command ID and its word type and group must match a single stored template.
+Two templates with the same ID make the source ambiguous, so Voice ignores the
+learned result. Removing all learning, replacement and single-template erase
+calls for a phrase revokes that binding. The fixed phrase remains available.
+A Voice project with only fixed recognition entries ignores stored templates
+even when the board menu explicitly selects CWSL. Low-level sketches without
+Voice recognition entries keep the vendor's group behavior.
+
+An accepted learned result is also available through the normal ASR path.
+Use one dispatch path for each action to avoid duplicate execution.
+`Voice.tick()` manages the CWSL polling queue, so avoid reading that queue
+directly when using Voice. For a spoken erase confirmation, use
+`Voice.requestEraseAll()` and `Voice.confirmEraseAll()` in a Voice project.
 
 The vendor interface has no stop acknowledgement or session ID on record-end
 callbacks. `cancelLearning()` is therefore accepted only before
@@ -131,5 +153,6 @@ requests rejected before submission return `false` without an event.
 
 The programmatic API does not require the official voice-guided learning
 prompts. Sketches can provide feedback through Serial, LEDs, displays, or the
-`ChipIntelliAudio` library in response to CWSL events. Learned recognition is
-also forwarded through the normal `ChipIntelliASR` result path.
+`ChipIntelliAudio` library in response to CWSL events. End-to-end recognition,
+template migration and persistence with production resources still need
+verification on physical boards.

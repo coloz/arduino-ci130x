@@ -12,7 +12,10 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$VariantPath,
 
-    [string]$BuildExtraFlags = ''
+    [string]$BuildExtraFlags = '',
+    [string]$ProjectPath,
+    [string]$Algorithm,
+    [string]$CitoolCli
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,6 +87,17 @@ function Start-CompilerBatch {
 
 $platformRoot = (Resolve-Path -LiteralPath $PlatformPath).Path.TrimEnd('\')
 $buildRoot = [IO.Path]::GetFullPath($BuildPath).TrimEnd('\')
+if ($ProjectPath) {
+    # Aily can launch separate prebuild hooks in parallel. Select the profile,
+    # stage its resources and compile this SDK in the same hook.
+    $selected = & $CitoolCli voice-profile --project $ProjectPath --build $buildRoot --algorithm $Algorithm
+    if ($LASTEXITCODE -ne 0 -or $selected -notin @('aec','null','cwsl','cwsl_aec')) {
+        throw 'Cannot select the CI13XX Voice profile.'
+    }
+    Write-Host "CI13XX algorithm: $Algorithm -> $selected"
+    & (Join-Path $PSScriptRoot 'prepare_resources.ps1') -ProjectPath $ProjectPath `
+        -PackageResources (Join-Path $PlatformPath 'recursos') -Algorithm $selected
+}
 $variantRoot = (Resolve-Path -LiteralPath $VariantPath).Path.TrimEnd('\')
 $compilerCandidate = $Compiler
 if ($env:OS -eq 'Windows_NT' -and
@@ -185,6 +199,11 @@ foreach ($relativePath in $includeRelativePaths) {
 }
 
 $fingerprintFiles = @($sources)
+if ($ProjectPath) {
+    $profileHeader = Join-Path $buildRoot 'ci_voice_profile.h'
+    $commonArguments += @('-include', $profileHeader)
+    $fingerprintFiles += $profileHeader
+}
 $fingerprintFiles += @(Get-ChildItem -LiteralPath $includeRoot -Recurse -File -Filter '*.h' | Select-Object -ExpandProperty FullName)
 $fingerprintFiles += @(Get-ChildItem -LiteralPath $sourceRoot -Recurse -File | Select-Object -ExpandProperty FullName)
 $fingerprintFiles += @(Get-ChildItem -LiteralPath $variantRoot -File | Select-Object -ExpandProperty FullName)

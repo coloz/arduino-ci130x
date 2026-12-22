@@ -2,6 +2,16 @@
 #include "ArduinoEvent.h"
 #include "chipintelli_cwsl_bridge.h"
 
+#if defined(CI_CHIP_CI1302) && defined(CI_VOICE_LEARNING) && !defined(__EXCEPTIONS)
+#include <stdlib.h>
+// The CI1302 learning layout leaves 0x39000 bytes for both cores. Pulling
+// libstdc++'s verbose terminate handler through Stream's abstract vtable
+// also links the demangler and unwinder. Keep the fatal abort behavior.
+extern "C" __attribute__((weak, noreturn)) void __cxa_pure_virtual() {
+    abort();
+}
+#endif
+
 extern "C" {
 #include "FreeRTOS.h"
 #include "task.h"

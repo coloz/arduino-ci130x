@@ -1,5 +1,5 @@
 name=ChipIntelli CI130X Arduino
-version=1.0.19
+version=1.2.2
 build.ci_service_url=https://gen.yiyu.pro/ci
 build.aily_builder_progress=true
 
@@ -37,6 +37,9 @@ compiler.ar.flags=crs
 
 compiler.c.extra_flags=
 compiler.cpp.extra_flags=
+# Run the scanner between preprocessing and cc1plus. Keep GCC's original
+# source/dependency tracking and leave all user files untouched.
+compiler.voice.flags=-no-integrated-cpp -wrapper "{runtime.tools.citool-cli.path}/{tools.citool-cli.cmd},voice-gcc"
 compiler.S.extra_flags=
 # FastLED 3.10.x triggers a GCC 9 LTO ICE when its full C++ library is linked.
 # Libraries can opt individual translation units out of LTO, but Arduino CLI
@@ -49,26 +52,23 @@ compiler.ar.extra_flags=
 compiler.objcopy.extra_flags=
 compiler.libraries.ldflags=
 
-compiler.c.elf.flags={compiler.common.flags} -g -nostartfiles --specs=nano.specs -Wl,--gc-sections -Wl,-u,_start -Wl,-u,main "-Wl,--Map={build.path}/{build.project_name}.map" "-L{compiler.sdk.library.path}/{build.variant}" "-L{compiler.sdk.library.path}" "-L{runtime.platform.path}/tools/sdk/ld" "-T{runtime.platform.path}/tools/sdk/ld/ci130x_alg_pro_{build.algorithm}.lds"
+compiler.c.elf.flags={compiler.common.flags} -g -nostartfiles --specs=nano.specs -Wl,--gc-sections -Wl,-u,_start -Wl,-u,main "-Wl,--Map={build.path}/{build.project_name}.map" "-L{compiler.sdk.library.path}/{build.variant}" "-L{compiler.sdk.library.path}" "-L{runtime.platform.path}/tools/sdk/ld" "-T{build.path}/ci_voice_link.lds"
 compiler.c.elf.wrap=-Wl,--wrap,memcmp -Wl,--wrap,memcpy -Wl,--wrap,memmove -Wl,--wrap,memset -Wl,--wrap,strcat -Wl,--wrap,strcmp -Wl,--wrap,strcpy -Wl,--wrap,strlen -Wl,--wrap,strncat -Wl,--wrap,strncmp -Wl,--wrap,strncpy -Wl,--wrap,strstr -Wl,--wrap,stpcpy -Wl,--wrap,stpncpy -Wl,--wrap,strnlen -Wl,--wrap,strtoul -Wl,--wrap,atol -Wl,--wrap,qsort -Wl,--wrap,malloc -Wl,--wrap,free -Wl,--wrap,vsnprintf -Wl,--wrap,sprintf -Wl,--wrap,sscanf -Wl,--wrap,abs -Wl,--wrap,isnan -Wl,--wrap,isinf -Wl,--wrap,cosf -Wl,--wrap,sinf -Wl,--wrap,tanf -Wl,--wrap,expf -Wl,--wrap,sqrtf -Wl,--wrap,fabsf -Wl,--wrap,logf -Wl,--wrap,log10f -Wl,--wrap,atoi -Wl,--wrap,vTaskStartScheduler -Wl,--wrap,deal_asr_msg_by_cmd_id -Wl,--wrap,sys_asr_result_hook -Wl,--wrap,ADC_IRQHandler
 compiler.c.elf.libs=-lasr_dis_deepse_v2 -lir_data -lnlp -lnewlib_port -lfreertos_port -ldsu -lflash_encrypt -lcwsl_v2 -ltts -lOnMicroBLE -lcias_crypto -lcikd_pro_cwsl_dis_frm -lm
 
 # Windows PowerShell hooks
-recipe.hooks.prebuild.1.pattern.windows=powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{runtime.platform.path}/tools/prepare_resources.ps1" -ProjectPath "{build.source.path}" -PackageResources "{runtime.platform.path}/recursos" -Algorithm "{build.algorithm}"
 recipe.hooks.prebuild.2.pattern.windows=powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{runtime.platform.path}/tools/prepare_ir_database.ps1" -Source "{build.source.path}/{build.project_name}" -PlatformPath "{runtime.platform.path}" -Chip "{build.chip}"
-recipe.hooks.prebuild.3.pattern.windows=powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{runtime.platform.path}/tools/compile_sdk_sources.ps1" -PlatformPath "{runtime.platform.path}" -BuildPath "{build.path}" -Compiler "{compiler.path}{compiler.c.cmd}" -VariantPath "{build.variant.path}" -BuildExtraFlags "{build.extra_flags} {build.mic_flags} {build.clock_flags}"
+recipe.hooks.prebuild.1.pattern.windows=powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{runtime.platform.path}/tools/compile_sdk_sources.ps1" -PlatformPath "{runtime.platform.path}" -BuildPath "{build.path}" -Compiler "{compiler.path}{compiler.c.cmd}" -VariantPath "{build.variant.path}" -BuildExtraFlags "{build.extra_flags} {build.mic_flags} {build.clock_flags}" -ProjectPath "{build.source.path}" -Algorithm "{build.algorithm}" -CitoolCli "{runtime.tools.citool-cli.path}/{tools.citool-cli.cmd}"
 
 # macOS/Linux Python hooks
-recipe.hooks.prebuild.1.pattern.linux=python3 "{runtime.platform.path}/tools/prepare_resources.py" --project-path "{build.source.path}" --package-resources "{runtime.platform.path}/recursos" --algorithm "{build.algorithm}"
 recipe.hooks.prebuild.2.pattern.linux=python3 "{runtime.platform.path}/tools/prepare_ir_database.py" --source "{build.source.path}/{build.project_name}" --platform-path "{runtime.platform.path}" --chip "{build.chip}"
-recipe.hooks.prebuild.3.pattern.linux=python3 "{runtime.platform.path}/tools/compile_sdk_sources.py" --platform-path "{runtime.platform.path}" --build-path "{build.path}" --compiler "{compiler.path}{compiler.c.cmd}" --variant-path "{build.variant.path}" --build-extra-flags "{build.extra_flags} {build.mic_flags} {build.clock_flags}"
-recipe.hooks.prebuild.1.pattern.macosx=python3 "{runtime.platform.path}/tools/prepare_resources.py" --project-path "{build.source.path}" --package-resources "{runtime.platform.path}/recursos" --algorithm "{build.algorithm}"
+recipe.hooks.prebuild.1.pattern.linux=python3 "{runtime.platform.path}/tools/compile_sdk_sources.py" --platform-path "{runtime.platform.path}" --build-path "{build.path}" --compiler "{compiler.path}{compiler.c.cmd}" --variant-path "{build.variant.path}" --build-extra-flags "{build.extra_flags} {build.mic_flags} {build.clock_flags}" --project-path "{build.source.path}" --algorithm "{build.algorithm}" --citool-cli "{runtime.tools.citool-cli.path}/{tools.citool-cli.cmd}"
 recipe.hooks.prebuild.2.pattern.macosx=python3 "{runtime.platform.path}/tools/prepare_ir_database.py" --source "{build.source.path}/{build.project_name}" --platform-path "{runtime.platform.path}" --chip "{build.chip}"
-recipe.hooks.prebuild.3.pattern.macosx=python3 "{runtime.platform.path}/tools/compile_sdk_sources.py" --platform-path "{runtime.platform.path}" --build-path "{build.path}" --compiler "{compiler.path}{compiler.c.cmd}" --variant-path "{build.variant.path}" --build-extra-flags "{build.extra_flags} {build.mic_flags} {build.clock_flags}"
+recipe.hooks.prebuild.1.pattern.macosx=python3 "{runtime.platform.path}/tools/compile_sdk_sources.py" --platform-path "{runtime.platform.path}" --build-path "{build.path}" --compiler "{compiler.path}{compiler.c.cmd}" --variant-path "{build.variant.path}" --build-extra-flags "{build.extra_flags} {build.mic_flags} {build.clock_flags}" --project-path "{build.source.path}" --algorithm "{build.algorithm}" --citool-cli "{runtime.tools.citool-cli.path}/{tools.citool-cli.cmd}"
 
-recipe.c.o.pattern="{compiler.path}{compiler.c.cmd}" {compiler.c.flags} {compiler.c.extra_flags} -DF_CPU={build.f_cpu} -DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_CI13XX {compiler.sdk.defines} {build.extra_flags} {build.mic_flags} {build.clock_flags} {compiler.sdk.includes} {includes} -c "{source_file}" -o "{object_file}"
-recipe.cpp.o.pattern="{compiler.path}{compiler.cpp.cmd}" {compiler.cpp.flags} {compiler.cpp.extra_flags} -DF_CPU={build.f_cpu} -DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_CI13XX {compiler.sdk.defines} {build.extra_flags} {build.mic_flags} {build.clock_flags} {compiler.sdk.includes} {includes} -c "{source_file}" -o "{object_file}"
-recipe.S.o.pattern="{compiler.path}{compiler.S.cmd}" {compiler.S.flags} {compiler.S.extra_flags} -DF_CPU={build.f_cpu} -DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_CI13XX {compiler.sdk.defines} {build.extra_flags} {build.mic_flags} {build.clock_flags} {compiler.sdk.includes} {includes} -c "{source_file}" -o "{object_file}"
+recipe.c.o.pattern="{compiler.path}{compiler.c.cmd}" {compiler.c.flags} {compiler.c.extra_flags} -DF_CPU={build.f_cpu} -DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_CI13XX {compiler.sdk.defines} {build.extra_flags} {build.mic_flags} {build.clock_flags} -include "{build.path}/ci_voice_profile.h" {compiler.sdk.includes} {includes} -c "{source_file}" -o "{object_file}"
+recipe.cpp.o.pattern="{compiler.path}{compiler.cpp.cmd}" {compiler.cpp.flags} {compiler.cpp.extra_flags} {compiler.voice.flags} -DF_CPU={build.f_cpu} -DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_CI13XX {compiler.sdk.defines} {build.extra_flags} {build.mic_flags} {build.clock_flags} -include "{build.path}/ci_voice_profile.h" {compiler.sdk.includes} {includes} -c "{source_file}" -o "{object_file}"
+recipe.S.o.pattern="{compiler.path}{compiler.S.cmd}" {compiler.S.flags} {compiler.S.extra_flags} -DF_CPU={build.f_cpu} -DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_CI13XX {compiler.sdk.defines} {build.extra_flags} {build.mic_flags} {build.clock_flags} -include "{build.path}/ci_voice_profile.h" {compiler.sdk.includes} {includes} -c "{source_file}" -o "{object_file}"
 recipe.ar.pattern="{compiler.path}{compiler.ar.cmd}" {compiler.ar.flags} {compiler.ar.extra_flags} "{archive_file_path}" "{object_file}"
 
 # The source-available vendor startup, SDK main(), FreeRTOS kernel, drivers and
@@ -79,9 +79,8 @@ compiler.link.diagnostics=-wrapper "python3,{runtime.platform.path}/tools/postbu
 compiler.link.diagnostics.windows=-wrapper "powershell.exe,-NoProfile,-ExecutionPolicy,Bypass,-File,{runtime.platform.path}/tools/link.ps1"
 recipe.c.combine.pattern="{compiler.path}{compiler.c.elf.cmd}" {compiler.link.diagnostics} {compiler.c.elf.flags} {compiler.c.elf.wrap} {compiler.c.elf.extra_flags} -o "{build.path}/{build.project_name}.elf" -Wl,--start-group "@{build.path}/ci13xx_sdk_objects.rsp" {object_files} "{archive_file_path}" {compiler.libraries.ldflags} {compiler.c.elf.libs} -Wl,--end-group -Wl,-EL
 
-# First build the CI13XX two-image user-code container. If the sketch declares
-# resource macros or links variable-number String playback, generate resources
-# through ci-service; then compose and inspect the image uploaded from Flash address 0.
+# Check user-code size, resolve linked Voice records or legacy source macros,
+# then compose and inspect the image uploaded from Flash address 0.
 # Windows PowerShell postbuild
 recipe.objcopy.bin.pattern.windows=powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{runtime.platform.path}/tools/postbuild.ps1" -Elf "{build.path}/{build.project_name}.elf" -Source "{build.source.path}/{build.project_name}" -Output "{build.path}/{build.project_name}.user_code.bin" -FirmwareOutput "{build.path}/{build.project_name}.bin" -Objcopy "{compiler.path}{compiler.objcopy.cmd}" -PlatformPath "{runtime.platform.path}" -CitoolCli "{runtime.tools.citool-cli.path}/{tools.citool-cli.cmd}" -ServiceUrl "{build.ci_service_url}" -ProjectResources "{build.source.path}/recursos" -Chip "{build.chip}" -Algorithm "{build.algorithm}" -MaxUserCodeSize {build.user_code_max}
 

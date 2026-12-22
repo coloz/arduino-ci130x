@@ -28,9 +28,11 @@ archives hosted by the same release. The historical
 The repaired archives retain the Arduino tool identity `riscv-gcc@9.2.0` and
 were rebuilt and cross-host tested before publication.
 
-For version 1.0.19, `.github/workflows/deploy-release.yml` downloads
-and verifies the public `citool-cli@1.2.2` archives from this repository's
-`citool-cli-v1.2.2` release and the three compiler archives from the
+The development tree (1.2.2) requires citool-cli 1.4.2 for the GCC wrapper
+and linked speech plans. Keep the published index unchanged until all hosts
+have matching tool packages. For version 1.2.2, `.github/workflows/deploy-release.yml` downloads
+and verifies the public `citool-cli@1.4.2` archives from this repository's
+`citool-cli-v1.4.2` release and the three compiler archives from the
 historical dedicated toolchain release. It publishes
 only the new Arduino platform archive, Boards Manager index and checksum file;
 the index points its tool records at those immutable shared releases instead
@@ -85,9 +87,9 @@ libraries, entry counts, metadata cleanliness and pinned repack hashes. It
 consumes these prebuilt sibling artifacts:
 
 ```text
-..\citool-cli\dist\citool-cli-1.2.2-windows-x86_64.zip
-..\citool-cli\dist\citool-cli-1.2.2-macos-universal.tar.gz
-..\citool-cli\dist\citool-cli-1.2.2-linux-x86_64.tar.gz
+..\citool-cli\dist\citool-cli-1.4.2-windows-x86_64.zip
+..\citool-cli\dist\citool-cli-1.4.2-macos-universal.tar.gz
+..\citool-cli\dist\citool-cli-1.4.2-linux-x86_64.tar.gz
 C:\downloads\riscv-nuclei-elf-gcc-9.2.0-linux-x86_64.tar.gz
 C:\downloads\riscv-nuclei-elf-gcc-9.2.0-macos-arm64.tar.gz
 ```
@@ -140,18 +142,18 @@ than a `dist/` subdirectory, add `-FlatAssetUrls`:
   -ToolchainRoot C:\path\to\riscv-nuclei-elf-gcc-9.2.0 `
   -ToolchainArchives $downloadedHostToolchains `
   -RequireAllHostTools `
-  -Version 1.0.19 `
-  -BaseUrl https://github.com/OWNER/arduino-ci130x/releases/download/v1.0.19 `
+  -Version 1.2.2 `
+  -BaseUrl https://github.com/OWNER/arduino-ci130x/releases/download/v1.2.2 `
   -ToolchainBaseUrl https://github.com/coloz/arduino-ci130x/releases/download/v1.0.10 `
-  -CitoolCliBaseUrl https://github.com/coloz/arduino-ci130x/releases/download/citool-cli-v1.2.2 `
+  -CitoolCliBaseUrl https://github.com/coloz/arduino-ci130x/releases/download/citool-cli-v1.4.2 `
   -FlatAssetUrls
 ```
 
 Upload the generated platform archive and `package_chipintelli_index.json` to
 the new public Arduino GitHub Release. Reuse the three repaired GCC archives
 from `v1.0.10`; do not reuse `nuclei-gcc-v9.2.0-host1`. The Arduino tool version
-remains `9.2.0`. Version 1.0.19 requires public
-`citool-cli@1.2.2` archives at `-CitoolCliBaseUrl`; publish those three host
+remains `9.2.0`. Version 1.2.2 requires public
+`citool-cli@1.4.2` archives at `-CitoolCliBaseUrl`; publish those three host
 archives once and let the Boards Manager index reference them rather than
 uploading duplicates with later platform releases.
 
@@ -167,7 +169,7 @@ index. Replace every `__...__` value after release artifacts are hosted and
 redistribution permission has been confirmed.
 
 The platform archive must have exactly one top-level directory, for example
-`arduino-ci130x-1.0.19/`. Put the contents of `arduino-ci130x`
+`arduino-ci130x-1.2.2/`. Put the contents of `arduino-ci130x`
 directly inside that directory (including `boards.txt`, `platform.txt`,
 `cores/` and the generated `tools/sdk/`); do not add another architecture
 directory. Arduino's package manager ignores files placed directly at the ZIP
@@ -180,7 +182,7 @@ assembly. The ZIP retains only the board metadata, core, variants, libraries,
 examples, verified resource payloads and scripts/SDK files invoked by
 `platform.txt`.
 
-Version 1.0.19 includes both `prepare_ir_database.py` and
+Version 1.2.2 includes both `prepare_ir_database.py` and
 `prepare_ir_database.ps1` runtime hooks. An explicit
 `#define CHIPINTELLI_IR_DATABASE 1` in the main sketch opts into the official
 70,716-byte air-conditioner database; the package builder verifies its SDK
@@ -193,7 +195,7 @@ Each `citool-cli` archive must contain one top-level `citool-cli/` directory.
 The Windows ZIP contains `citool-cli.exe`; the macOS/Linux tar.gz archives
 contain executable `citool-cli`. The macOS archive is universal and is mapped
 to both `x86_64-apple-darwin` and `arm64-apple-darwin`; Linux maps to
-`x86_64-pc-linux-gnu`. Version 1.0.19 declares `citool-cli@1.2.2`
+`x86_64-pc-linux-gnu`. Version 1.2.2 declares `citool-cli@1.4.2`
 as a tool dependency. When source resource macros are present, post-build first
 generates or reuses ASR/TTS resources through ci-service. Each build then composes
 the generated `user_code.bin` and effective four resource partitions into a

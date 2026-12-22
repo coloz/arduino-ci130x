@@ -305,7 +305,18 @@ __attribute__((noinline)) void ChipIntelliCWSLClass::enqueueOne(
   const uint8_t next = static_cast<uint8_t>((writeAt + 1U) % kStorageSize);
   if (next == tail) {
     ++dropped;
-    return;
+    // A burst of recognition/attempt events must not strand a dialog
+    // waiting for the only terminal event sent by the vendor engine.
+    switch (event.type) {
+      case CWSLLearningSucceeded:
+      case CWSLLearningFailed:
+      case CWSLLearningCancelled:
+      case CWSLDeleteSucceeded:
+      case CWSLDeleteFailed:
+        tail = static_cast<uint8_t>((tail + 1U) % kStorageSize);
+        break;
+      default: return;
+    }
   }
   queue[writeAt] = event;
   head = next;

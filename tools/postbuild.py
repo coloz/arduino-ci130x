@@ -323,6 +323,15 @@ def main():
     args = parser.parse_args()
 
     elf_path = Path(args.elf).resolve()
+    algorithm_file = elf_path.parent / 'ci_voice_algorithm'
+    learning = False
+    if algorithm_file.is_file():
+        args.algorithm = algorithm_file.read_text().strip()
+        if args.algorithm not in ('aec', 'null', 'cwsl_aec', 'cwsl'):
+            raise ValueError('Invalid Voice profile')
+        learning = 'CI_VOICE_LEARNING' in (elf_path.parent / 'ci_voice_profile.h').read_text()
+        if args.chip == 'ci1302' and args.algorithm in ('cwsl_aec', 'cwsl'):
+            args.max_user_code_size = min(args.max_user_code_size, 233472)
     source_path = resolve_arduino_source(args.source)
     asset_root = arduino_asset_root(source_path)
     firmware_output_path = Path(args.firmware_output).resolve()
@@ -417,15 +426,50 @@ def main():
                          + align_up(host_image_size, 16) + second_core.stat().st_size)
 
     source_text = source_path.read_text(encoding='utf-8-sig')
-    resource_macro_pattern = re.compile(
-        r'^\s*#define\s+(?:VOICEMP3|VOICE|WAKEWORD|COMMAND)[0-9]+\s+',
-        re.MULTILINE,
-    )
-    has_resource_macros = bool(resource_macro_pattern.search(source_text))
+    legacy = subprocess.check_output([str(citool_path), 'voice-legacy', '--source',
+                                      str(source_path)], text=True).strip()
+    if legacy not in ('none', 'legacy', 'asr'):
+        raise ValueError('Cannot inspect legacy speech macros. Install citool-cli 1.4.2 with this SDK.')
+    has_resource_macros = legacy != 'none'
+    protect_commands = legacy == 'asr'
     elf_symbols = read_elf_symbols(elf_path, objcopy_path)
     uses_variable_number_voices = 'playLocalizedNumber' in elf_symbols
-    needs_generated_resources = has_resource_macros or uses_variable_number_voices
+    has_voice_records = 'CiVoiceMetaE' in elf_symbols
+    if has_voice_records and has_resource_macros:
+        raise ValueError('Do not mix Voice declarations and legacy WAKEWORD/COMMAND/VOICE macros in one sketch.')
+    if has_voice_records:
+        metadata = staging_root / 'speech.dat'
+        plan = staging_root / 'speech.json'
+        dump = ['--dump-section', f'.ci_voice={metadata}']
+        if learning:
+            blank = staging_root / 'blank.ids'
+            dump += ['--dump-section', f'.ci_voice_ids={blank}']
+        run_command([str(objcopy_path), *dump,
+                     '-O', 'binary', str(elf_path), str(host_image)], 'Extract Voice metadata')
+        prepare = [str(citool_path), 'prepare', '--metadata', str(metadata), '--output', str(plan)]
+        if uses_variable_number_voices:
+            prepare.append('--numbers')
+        if learning:
+            prepare.extend(['--bindings', str(asset_root / 'recursos' / 'cwsl' / 'voice-ids.json')])
+        run_command(prepare, 'Prepare Voice resources')
+        protect_commands = bool(json.loads(plan.read_text(encoding='utf-8'))['commands'])
+        if learning:
+            ids = staging_root / 'speech.ids'
+            if ids.stat().st_size != blank.stat().st_size:
+                raise ValueError('Voice command table size mismatch. Clean the build directory.')
+            run_command([str(objcopy_path), '--update-section', f'.ci_voice_ids={ids}',
+                         '-O', 'binary', str(elf_path), str(host_image)], 'Install Voice learning IDs')
+            if host_image.stat().st_size != host_image_size:
+                raise ValueError('Unexpected size after installing Voice learning IDs')
+    needs_generated_resources = has_resource_macros or uses_variable_number_voices or has_voice_records
     if needs_generated_resources:
+        if protect_commands:
+            for directory in user_file_entry_directories:
+                if directory.is_dir():
+                    for file in directory.iterdir():
+                        if (file.is_file() and file.suffix.lower() == '.bin'
+                                and re.match(r'^\[0*60000\]', file.name)):
+                            raise ValueError(f'Cannot replace generated ASR command table [60000] with {file}')
         generated_resources = staging_root / 'generated_resources'
         generated_resources.mkdir()
         for resource_path in resource_files.values():
@@ -433,13 +477,15 @@ def main():
             shutil.copyfile(resource_path, generated_resources / resource_path.name)
 
         generation_reasons = []
+        if has_voice_records:
+            generation_reasons.append('Voice calls')
         if has_resource_macros:
             generation_reasons.append('source resource macros')
         if uses_variable_number_voices:
             generation_reasons.append('variable-number playback')
         print(
             f"CI13XX {' and '.join(generation_reasons)} found; "
-            "generating resources through ci-service."
+            "preparing speech resources."
         )
         generate_command = [
             str(citool_path), 'generate',
@@ -449,6 +495,8 @@ def main():
             '--chip', args.chip,
             '--output', str(generated_resources),
         ]
+        if has_voice_records:
+            generate_command.extend(['--plan', str(plan)])
         run_command(generate_command, "citool-cli generate")
 
         resource_files = {
@@ -485,6 +533,8 @@ def main():
             '--entries-directory', str(existing_entry_directories[0]),
             '--output', str(effective_user_file)
         ]
+        if protect_commands:
+            merge_arguments.append('--protect-commands')
         if len(existing_entry_directories) > 1:
             merge_arguments.extend([
                 '--additional-entries-directory', str(existing_entry_directories[1]),

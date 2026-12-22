@@ -51,7 +51,15 @@ class UserFileOverlayTests(unittest.TestCase):
     def put(self, directory, name, data):
         (directory / name).write_bytes(data)
 
-    def merge_all(self, primary=None, additional=None, error=None):
+    def test_generated_commands_cannot_be_replaced(self):
+        for directory in (self.public, self.profile):
+            self.put(directory, '[060000]old.BIN', b'old')
+            self.merge_all(additional=self.profile, protect=True, error='60000')
+            (directory / '[060000]old.BIN').unlink()
+        self.put(self.public, '[60000]custom.bin', b'custom')
+        self.assertEqual(self.merge_all()[60000], b'custom')
+
+    def merge_all(self, primary=None, additional=None, error=None, protect=False):
         primary = primary or self.public
         commands = [('python', [sys.executable, str(TOOLS / 'merge_user_file_entries.py'),
                                 '--base-user-file', str(self.base),
@@ -69,6 +77,8 @@ class UserFileOverlayTests(unittest.TestCase):
         original_base = self.base.read_bytes()
         for language, command in commands:
             with self.subTest(language=language):
+                if protect:
+                    command.append('--protect-commands' if language == 'python' else '-ProtectCommands')
                 output = self.work / (language + '-merged.bin')
                 command.extend(['--output' if language == 'python' else '-Output', str(output)])
                 result = subprocess.run(command, capture_output=True, text=True,

@@ -481,6 +481,11 @@ bool ChipIntelliASRClass::sequenceBefore(uint32_t lhs, uint32_t rhs) {
   return static_cast<int32_t>(lhs - rhs) < 0;
 }
 
+void ChipIntelliASRClass::discardPending() {
+  if (pendingResults()) xQueueReset(static_cast<QueueHandle_t>(_resultQueue));
+  if (pendingEvents()) xQueueReset(static_cast<QueueHandle_t>(_lifecycleQueue));
+}
+
 /**
  * @brief 非阻塞地取出一条生命周期事件或结果，并在 loop 任务中派发。
  */

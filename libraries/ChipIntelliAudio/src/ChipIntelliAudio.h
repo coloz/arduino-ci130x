@@ -30,6 +30,7 @@
 #endif
 
 extern "C" void chipintelli_sdk_prompt_unlocked(void);
+extern "C" void chipintelli_audio_gain_zero(void);
 
 class ChipIntelliAudioFactory;
 
@@ -123,6 +124,11 @@ public:
   bool playVoiceSequence(const uint16_t *voiceIds, size_t count,
                          bool interruptCurrent = true);
 
+  // Build a localized number for use inside one atomic multi-clip prompt.
+  // Returns zero for invalid numbers or insufficient capacity.
+  size_t buildLocalizedNumberSequence(const String &text, NumberLanguage language,
+                                      uint16_t *ids, size_t capacity) const;
+
   /**
    * Build the Mandarin reading of a signed 32-bit integer as voice IDs.
    * Returns the ID count, or zero when output is null or capacity is too small.
@@ -202,6 +208,7 @@ public:
   bool isPlaying() const;
   bool isReady() const;
 
+  // Before begin(), remember the requested gain for successful audio startup.
   void setVolume(uint8_t percent);
   uint8_t volume() const;
 
@@ -218,11 +225,18 @@ public:
   void onFinished(FinishedCallback callback, void *context = nullptr);
   uint32_t droppedFinishedCallbacks() const;
 
+  // A learning cue must finish normally before opening the microphone.
+  // Its result is independent of the application's onFinished callback.
+  enum class CueStatus : uint8_t { Pending, Played, Failed };
+  uint32_t playGuidance(uint16_t voiceId);
+  CueStatus guidanceStatus(uint32_t ticket) const;
+
 private:
   struct PlaybackRequest;
 
   friend class ChipIntelliAudioFactory;
   friend void chipintelli_sdk_prompt_unlocked(void);
+  friend void chipintelli_audio_gain_zero(void);
 
   ChipIntelliAudioClass();
 
@@ -235,8 +249,8 @@ private:
   bool enqueuePlaybackRequest(const PlaybackRequest &request);
   bool startPlaybackRequest(const PlaybackRequest &request,
                             bool interruptCurrent);
-  void finishLogicalPlayback();
-  void recordSdkPlaybackFinished(uint8_t callbackSlot);
+  void finishLogicalPlayback(uint32_t completedTicket = 0);
+  void recordSdkPlaybackFinished(uint8_t callbackSlot, void *result);
   void dispatchFinishedCallbacks();
   bool playLocalizedNumber(const String &numberText,
                            NumberLanguage language,
@@ -248,10 +262,16 @@ private:
   bool _begun;
   bool _muted;
   uint8_t _unmutedVolume;
+  bool _volumePending = false;
   void *_playbackQueue;
   void *_interruptQueue;
   void *_playbackTask;
   uint32_t _sdkFinished[2];
+  uint32_t _completedTicket[2] = {};
+  uint32_t _cueTicket = 0;
+  uint32_t _activeCue = 0;
+  CueStatus _cueStatus = CueStatus::Failed;
+  bool _cueSilenced = false;
   uint8_t _activeCallbackSlot;
   bool _playbackActive;
   volatile uint32_t _droppedFinishedCallbacks;

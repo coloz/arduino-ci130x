@@ -33,7 +33,7 @@ Arduino 的 `setup()` 和 `loop()` 作为低优先级 FreeRTOS 任务接入原 S
 
 | 项目 | 状态 |
 | --- | --- |
-| 当前开发版本 | `1.0.19` |
+| 当前开发版本 | `1.2.2`，需要 `citool-cli 1.4.2` |
 | Arduino IDE | Arduino IDE 2.x |
 | Arduino CLI | 已使用 1.5.0 验证 |
 | 主机系统 | 完整固件流程：Windows 10/11 x64、macOS 15+ Apple Silicon；Linux x86_64 已通过编译/链接验证，完整回归待补充 |
@@ -42,6 +42,13 @@ Arduino 的 `setup()` 和 `loop()` 作为低优先级 FreeRTOS 任务接入原 S
 | Microphone Input（麦克风） | 支持模拟单/双麦和 PDM 数字单/双麦；CI1306 默认模拟单麦，CI-D06GT01D 默认模拟双麦 |
 | 公共 Boards Manager 发布 | `v1.0.19`（Windows x64、Linux x86_64、macOS Apple Silicon） |
 | 硬件运行验证 | CI1303：Windows/macOS Standard 启动和音频、CWSL 启动、核心外设、I2C/SSD1306 已通过；CI1306：Wire/I2C 与 U8g2/SSD1306 已通过；其余待验证 |
+
+开发版新增 [ChipIntelliVoice](libraries/ChipIntelliVoice/README.md)。在 aily Coder 或 Arduino 草图中，
+可以直接用 `Voice.onCommand("开灯", callback)` 注册命令，用 `Voice.say("好的")`
+播放提示音，用 `Voice.sayf("温度%.1f摄氏度", temperature)` 播报运行时数值。
+首次使用请参考 [VoiceAssistant](libraries/ChipIntelliVoice/examples/VoiceAssistant/VoiceAssistant.ino)。
+要让最终用户在设备上更换口令，可从 [VoiceLearning](libraries/ChipIntelliVoice/examples/VoiceLearning/VoiceLearning.ino) 开始。编译工具会选择相应的 CWSL 算法并维护命令编号。
+本地编译需要同时升级平台和工具，公开的 1.0.19 索引不包含新接口。
 
 当前版本在编译前检查 sketch 根目录的 profile 资源；标准 ASR/AEC 使用
 `recursos/*.bin`，CWSL/CWSL+AEC 使用 `recursos/cwsl/*.bin`。缺少分区时从
@@ -62,7 +69,10 @@ Arduino package 的对应 profile 补齐。
 链接完成后先生成双核 `user_code.bin`，再由 `citool-cli compose` 合成完整固件并执行
 `inspect`；Arduino 上传阶段使用 `citool-cli flash` 从 Flash 地址 0 烧录该完整固件。
 `citool-cli` 内置 CI130X FW_V2 Bootloader，合成时不再依赖完整固件模板。
-如果主 `.ino` 文件中存在 `WAKEWORD<n>`、`COMMAND<n>`、`VOICE<n>` 或 `VOICEMP3<n>` 宏，post-build
+新接口从链接结果生成 `speech.json`。ASR 与 TTS 分开复用缓存，纯 MP3 工程在本地打包。
+新清单需要在线生成但登录无效时会终止构建。不要同时使用新接口和旧资源宏。
+
+旧版 Blockly 和宏工程继续使用原入口。如果主 `.ino` 文件中存在 `WAKEWORD<n>`、`COMMAND<n>`、`VOICE<n>` 或 `VOICEMP3<n>` 宏，post-build
 会先自动运行 `citool-cli generate`，通过默认的 `https://gen.yiyu.pro/ci` 按需生成或复用
 资源：引入 `ChipIntelliASR.h` 后才处理 `WAKEWORD<n>`、`COMMAND<n>` 并请求 ASR；引入
 `ChipIntelliAudio.h` 后才处理 `VOICE<n>`、`VOICEMP3<n>` 并按需请求 TTS，两类宏互不依赖；
@@ -101,6 +111,7 @@ Arduino CLI 可用 `--build-property build.ci_service_url=https://...` 覆盖服
 - [Preferences 说明](libraries/Preferences/README.md)
 - [硬件 Timer / Ticker 说明](libraries/ChipIntelliTimer/README.md)
 - [Watchdog 说明](libraries/ChipIntelliWatchdog/README.md)
+- [Voice 命令、提示音与数值播报](libraries/ChipIntelliVoice/README.md)
 - [离线语音识别结果接口](libraries/ChipIntelliASR/README.md)
 - [命令词自学习接口](libraries/ChipIntelliCWSL/README.md)
 - [提示音播放接口](libraries/ChipIntelliAudio/README.md)
@@ -265,7 +276,7 @@ easyVoice 的 `Wire` 使用 PB3/PB4，不与 `Serial1` 的 PB7/PC0 共用。
 | --- | --- | --- |
 | Arduino 基础 | `setup()`、`loop()`、`String`、`Print`、`Stream`、`IPAddress` | C++17，无异常和 RTTI |
 | 时间 | `millis()`、`micros()`、`delay()`、`delayMicroseconds()`、`yield()` | `micros()` 读取 64 位 mtime |
-| 定时任务 | [`ChipIntelliTimer`](libraries/ChipIntelliTimer/README.md)、`Ticker` | TIMER0–2 微秒级中断；TIMER3 保留给 BLE；软件定时器为 2 ms 分辨率 |
+| 定时任务 | [`ChipIntelliTimer`](libraries/ChipIntelliTimer/README.md)、`Ticker` | TIMER0–3 微秒级中断，启用 BLE 时保留 TIMER3，软件定时器为 2 ms 分辨率 |
 | 看门狗 | [`ChipIntelliWatchdog`](libraries/ChipIntelliWatchdog/README.md) | 官方 IWDG、毫秒配置、喂狗和全系统复位路由 |
 | GPIO | `pinMode()`、`digitalRead()`、`digitalWrite()`、`digitalToggle()` | 使用外部晶振时 PA0/PA1 不可用 |
 | 中断 | `attachInterrupt()`、`attachInterruptEvent()`、`gpioInterruptStats()` | PA/PB/PC 支持；延迟事件可携带 pin/边沿/时间戳；PD 不支持 GPIO IRQ |
@@ -459,7 +470,7 @@ Arduino IDE 的 **文件 > 示例** 菜单中包含：
   复位；raw 模式与空调码库模式不能在同一次启动中切换。
 - 官方数据库只覆盖空调。电视、风扇、灯具等设备通过 raw 学习/保存/回放或 NEC
   控制；空调数据库以 sketch-local user-file ID `50000` 叠加，不占用 TTS 的 ID `0`。
-- `ChipIntelliTimer` 会通过资源管理器申请 TIMER0–2；当前 SDK 的 BLE 射频驱动固定
+- `ChipIntelliTimer` 会通过资源管理器申请 TIMER0–3。启用 `USE_BLE` 时，BLE 射频驱动
   占用 TIMER3，资源管理器将其标记为系统保留，Timer 和 IR 都不能覆盖。硬件 ISR
   与 `Ticker` 的 timer-service 回调只投递零等待事件，用户回调统一在 Arduino task
   中执行；硬件 Timer 由 `lastError()` 报告投递失败，`Ticker` 可查询全局 event
@@ -495,7 +506,7 @@ dynamic memory 包含重叠的
 
 ## 验证状态
 
-当前验证基线：
+详见 [easyVoice 1306 Dev 实测报告](docs/easyvoice-1306-1.2.2-validation.md) 和 [裸板回归草图](tools/tests/easyvoice_1306_dev/)。测试范围包括真实语音服务、语音识别与自学习、播报、复位保持、看门狗和裸板外设。外接器件及电气测量的边界见报告。
 
 - 原厂 SDK 示例的 138 个源文件使用 GCC 9.2.0 完整构建通过，并已验证 Arduino
   源码预构建、缓存和直接对象链接；三个变体的链接映射均不再引用
@@ -509,7 +520,7 @@ dynamic memory 包含重叠的
 - `ChipIntelliWatchdog`、`ChipIntelliTimer`/`Ticker`、`Preferences` 与
   `ChipIntelliAudio` 已在 CI1302、CI1303、CI1306 完成单库及合并编译、链接和完整
   固件后处理；CI1303 已通过 Timer/Ticker、Watchdog 控制、EEPROM/Preferences 跨复位
-  保持、音频初始化和提示音完成回调，Watchdog 实际超时复位及其余芯片仍待验证；
+  保持、音频初始化和提示音完成回调。CI1306 已验证多任务看门狗超时复位；
 - `ChipIntelliCWSL/BasicLearning` 现为面向 CI1303/CI1306 的完整交互项目，
   通过中文语音完成学习、替换、删除和唤醒测试，不需要串口工具；`SerialLearning` 展示较短的提示音流程。
   旧版极简 `BasicLearning` 曾通过 CI1302 CWSL/CWSL+AEC 构建；当前完整示例
@@ -521,8 +532,8 @@ dynamic memory 包含重叠的
 - CI1302、CI1303 与 CI1306 已在隔离 Arduino CLI 环境验证资源准备、完整编译、
   `compose` 和 `inspect`；CI1303 已使用 `citool-cli` 完成实体板上传、固件 CRC、
   Standard/CWSL SDK 启动、UART0、音频提示回调和 I2C/SSD1306 运行验证；CI1306
-  已完成 Windows 下 Wire/I2C 与 U8g2/SSD1306 回归，CI1302、CI1306 其余功能与
-  受控说词识别仍待验证。macOS Apple Silicon 的内部晶振 Standard 构建
+  已完成 Windows 下 Wire/I2C 与 U8g2/SSD1306 回归及 easyVoice 1306 Dev 受控说词识别。
+  CI1302 的受控说词识别仍待验证。macOS Apple Silicon 的内部晶振 Standard 构建
   还通过了 CH343 上传、双核启动以及 voice ID 1/2/3 顺序播放。
 
 详细环境、步骤与已知工具链问题见 [package/VALIDATION.md](package/VALIDATION.md)。

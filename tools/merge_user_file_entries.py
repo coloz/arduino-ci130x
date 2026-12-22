@@ -85,6 +85,7 @@ def main():
     parser.add_argument('--base-user-file', required=True, help='Base user_file.bin path')
     parser.add_argument('--entries-directory', required=True, help='Entries directory')
     parser.add_argument('--additional-entries-directory', help='Additional entries directory')
+    parser.add_argument('--protect-commands', action='store_true', help='Keep generated ASR command table')
     parser.add_argument('--output', required=True, help='Output file path')
     args = parser.parse_args()
 
@@ -127,6 +128,8 @@ def main():
                 raise ValueError(f"User-file entry name must start with a numeric [id]: {file.name}")
 
             parsed_id = int(match.group('id'))
+            if args.protect_commands and parsed_id == 60000:
+                raise ValueError(f'Cannot replace generated ASR command table [60000] with {file}')
             if parsed_id > 65535:
                 raise ValueError(f"User-file entry ID must be between 0 and 65535: {file.name}")
 

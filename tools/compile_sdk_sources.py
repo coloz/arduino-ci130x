@@ -19,6 +19,9 @@ ALIGNMENT = 16
 
 def convert_to_response_argument(value: str) -> str:
     """Convert value to GCC response file format."""
+    # GCC treats backslashes in response files as escapes, including within quotes.
+    if os.name == 'nt' and os.path.isabs(value):
+        value = Path(value).as_posix()
     # For defines with embedded quotes, we need to escape properly
     if '"' in value:
         # Already has quotes, just wrap
@@ -59,10 +62,22 @@ def main():
     parser.add_argument('--compiler', required=True, help='Compiler path')
     parser.add_argument('--variant-path', required=True, help='Variant path')
     parser.add_argument('--build-extra-flags', default='', help='Extra build flags')
+    parser.add_argument('--project-path')
+    parser.add_argument('--algorithm')
+    parser.add_argument('--citool-cli')
     args = parser.parse_args()
 
     platform_root = Path(args.platform_path).resolve()
     build_root = Path(args.build_path).resolve()
+    if args.project_path:
+        selected = subprocess.check_output([
+            args.citool_cli, 'voice-profile', '--project', args.project_path,
+            '--build', str(build_root), '--algorithm', args.algorithm
+        ], text=True).strip()
+        print(f'CI13XX algorithm: {args.algorithm} -> {selected}')
+        subprocess.run([sys.executable, str(platform_root / 'tools' / 'prepare_resources.py'),
+                        '--project-path', args.project_path, '--algorithm', selected,
+                        '--package-resources', str(platform_root / 'recursos')], check=True)
     variant_root = Path(args.variant_path).resolve()
     compiler_candidate = args.compiler
 
@@ -164,6 +179,10 @@ def main():
 
     # Collect all files for fingerprint
     fingerprint_files = list(sources)
+    if args.project_path:
+        profile_header = build_root / 'ci_voice_profile.h'
+        common_args.extend(['-include', profile_header.as_posix()])
+        fingerprint_files.append(str(profile_header))
 
     for h_file in include_root.rglob('*.h'):
         fingerprint_files.append(str(h_file))

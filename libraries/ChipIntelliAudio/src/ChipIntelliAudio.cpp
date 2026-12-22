@@ -12,9 +12,9 @@ extern "C" {
 #include "task.h"
 
 uint32_t ci_arduino_audio_started_message_count(void);
-uint32_t ci_arduino_prompt_play_voice_sequence(
+uint32_t ci_arduino_prompt_play_tracked_sequence(
     const uint16_t *voiceIds, uint8_t count,
-    play_done_callback_t playDoneCallback, bool preemptive);
+    play_done_callback_t playDoneCallback, bool preemptive, uint32_t token);
 }
 
 struct ChipIntelliAudioClass::PlaybackRequest {
@@ -1392,6 +1392,15 @@ extern "C" int chipintelli_audio_mute_requested(void) {
   return ChipIntelliAudio.isMuted() ? 1 : 0;
 }
 
+extern "C" void chipintelli_audio_gain_zero(void) {
+  if (!ChipIntelliAudio.isReady()) return;
+  // Even a brief mute invalidates the current guidance ticket. Do not let
+  // unmuting or a later successful decoder callback restore its validity.
+  taskENTER_CRITICAL();
+  ChipIntelliAudio._cueSilenced = true;
+  taskEXIT_CRITICAL();
+}
+
 extern "C" void chipintelli_sdk_prompt_unlocked(void) {
   ChipIntelliAudio.dispatchFinishedCallbacks();
 }
@@ -1462,9 +1471,9 @@ bool ChipIntelliAudioClass::startPlaybackRequest(
                                       : sdkPlaybackFinished1;
   switch (request.kind) {
     case PlaybackRequest::Kind::VoiceSequence:
-      return ci_arduino_prompt_play_voice_sequence(
+      return ci_arduino_prompt_play_tracked_sequence(
                  request.voiceIds, request.count, callback,
-                 interruptCurrent) == 0U;
+                 interruptCurrent, request.value) == 0U;
 
     case PlaybackRequest::Kind::Beep: {
       cmd_handle_t beepHandle = cmd_info_find_command_by_string("<beep>");
@@ -1502,10 +1511,14 @@ bool ChipIntelliAudioClass::startPlaybackRequest(
   return false;
 }
 
-void ChipIntelliAudioClass::finishLogicalPlayback() {
+void ChipIntelliAudioClass::finishLogicalPlayback(uint32_t completedTicket) {
   taskENTER_CRITICAL();
   _playbackActive = false;
-  const bool hasCallback = _finishedCallback != nullptr;
+  const bool hasCallback = !_activeCue && _finishedCallback != nullptr;
+  if (_activeCue && _activeCue == _cueTicket && _cueStatus == CueStatus::Pending) {
+    _cueStatus = completedTicket == _activeCue ? CueStatus::Played : CueStatus::Failed;
+  }
+  _activeCue = 0;
   const uint32_t callbackGeneration = _finishedGeneration;
   taskEXIT_CRITICAL();
 
@@ -1538,13 +1551,14 @@ void ChipIntelliAudioClass::playbackTaskLoop() {
     const uint8_t callbackSlot = _activeCallbackSlot;
     const bool active = _playbackActive;
     bool sdkFinished = active && _sdkFinished[callbackSlot] != 0U;
+    const uint32_t completed = _completedTicket[callbackSlot];
     if (sdkFinished) {
       --_sdkFinished[callbackSlot];
     }
     taskEXIT_CRITICAL();
 
     if (sdkFinished) {
-      finishLogicalPlayback();
+      finishLogicalPlayback(completed);
       progressed = true;
     }
 
@@ -1592,6 +1606,7 @@ void ChipIntelliAudioClass::playbackTaskLoop() {
     if (!playbackActive && playbackQueue != nullptr &&
         xQueueReceive(playbackQueue, &request, 0) == pdPASS) {
       taskENTER_CRITICAL();
+      _activeCue = request.kind == PlaybackRequest::Kind::VoiceSequence ? request.value : 0;
       _activeCallbackSlot ^= 1U;
       _sdkFinished[_activeCallbackSlot] = 0U;
       taskEXIT_CRITICAL();
@@ -1639,17 +1654,16 @@ bool ChipIntelliAudioClass::begin() {
   }
 
   prompt_player_enable(ENABLE);
-  const int32_t currentGain = audio_play_get_vol_gain();
-  _unmutedVolume = currentGain <= 0
-                         ? 0U
-                         : static_cast<uint8_t>(currentGain >= 100
-                                                    ? 100
-                                                    : currentGain);
   if (!ensurePlaybackTask()) {
     return false;
   }
-  _muted = false;
   _begun = true;
+  if (_volumePending || _muted) {
+    setVolume(_unmutedVolume);
+    _volumePending = false;
+  } else {
+    _unmutedVolume = volume();
+  }
   return true;
 }
 
@@ -1682,6 +1696,16 @@ bool ChipIntelliAudioClass::playVoice(uint16_t voiceId,
 bool ChipIntelliAudioClass::playLocalizedNumber(
     const String &numberText, NumberLanguage language,
     bool interruptCurrent) {
+  uint16_t sequence[kMaxVoiceSequenceLength];
+  const size_t count = buildLocalizedNumberSequence(
+      numberText, language, sequence, kMaxVoiceSequenceLength);
+  return count != 0U && playVoiceSequence(sequence, count, interruptCurrent);
+}
+
+size_t ChipIntelliAudioClass::buildLocalizedNumberSequence(
+    const String &numberText, NumberLanguage language,
+    uint16_t *sequence, size_t capacity) const {
+  if (!sequence || !capacity) return 0U;
   const char *text = numberText.c_str();
   size_t begin = 0U;
   size_t end = numberText.length();
@@ -1692,7 +1716,7 @@ bool ChipIntelliAudioClass::playLocalizedNumber(
     --end;
   }
   if (begin == end) {
-    return false;
+    return 0U;
   }
 
   bool negative = false;
@@ -1701,7 +1725,7 @@ bool ChipIntelliAudioClass::playLocalizedNumber(
     ++begin;
   }
   if (begin == end) {
-    return false;
+    return 0U;
   }
 
   uint32_t integerPart = 0U;
@@ -1720,11 +1744,11 @@ bool ChipIntelliAudioClass::playLocalizedNumber(
       if (decimalPointSeen) {
         ++fractionalDigits;
         if (fractionalDigits > kMaxVoiceSequenceLength) {
-          return false;
+          return 0U;
         }
       } else {
         if (integerPart > (UINT32_MAX - digit) / 10U) {
-          return false;
+          return 0U;
         }
         integerPart = integerPart * 10U + digit;
       }
@@ -1736,15 +1760,14 @@ bool ChipIntelliAudioClass::playLocalizedNumber(
       fractionalStart = index + 1U;
       continue;
     }
-    return false;
+    return 0U;
   }
 
   if (!digitSeen) {
-    return false;
+    return 0U;
   }
 
-  uint16_t sequence[kMaxVoiceSequenceLength];
-  VoiceSequenceBuilder builder(sequence, kMaxVoiceSequenceLength);
+  VoiceSequenceBuilder builder(sequence, capacity);
   if (negative && nonzeroDigitSeen) {
     builder.append(negativeVoiceId(language));
   }
@@ -1757,9 +1780,40 @@ bool ChipIntelliAudioClass::playLocalizedNumber(
     }
   }
 
-  const size_t count = builder.size();
-  return count != 0U &&
-         playVoiceSequence(sequence, count, interruptCurrent);
+  return builder.size();
+}
+
+uint32_t ChipIntelliAudioClass::playGuidance(uint16_t voiceId) {
+  if (!_begun || isPlaying()) return 0;
+  PlaybackRequest request = {};
+  request.kind = PlaybackRequest::Kind::VoiceSequence;
+  request.count = 1;
+  request.voiceIds[0] = voiceId;
+  taskENTER_CRITICAL();
+  if (_cueStatus == CueStatus::Pending || _muted || audio_play_get_vol_gain() <= 0) {
+    taskEXIT_CRITICAL();
+    return 0;
+  }
+  if (++_cueTicket == 0) ++_cueTicket;
+  request.value = _cueTicket;
+  _cueSilenced = false;
+  _cueStatus = CueStatus::Pending;
+  taskEXIT_CRITICAL();
+  if (enqueuePlaybackRequest(request)) return request.value;
+  taskENTER_CRITICAL();
+  if (_cueTicket == request.value) _cueStatus = CueStatus::Failed;
+  taskEXIT_CRITICAL();
+  return 0;
+}
+
+ChipIntelliAudioClass::CueStatus ChipIntelliAudioClass::guidanceStatus(uint32_t ticket) const {
+  taskENTER_CRITICAL();
+  // Keep ownership until the decoder has stopped, even after a mute.
+  const bool valid = ticket && ticket == _cueTicket &&
+                     (!_cueSilenced || _cueStatus == CueStatus::Pending);
+  const auto result = valid ? _cueStatus : CueStatus::Failed;
+  taskEXIT_CRITICAL();
+  return result;
 }
 
 bool ChipIntelliAudioClass::playVoiceSequence(const uint16_t *voiceIds,
@@ -2017,6 +2071,9 @@ bool ChipIntelliAudioClass::stop() {
   }
   xQueueReset(playbackQueue);
   xQueueReset(interruptQueue);
+  taskENTER_CRITICAL();
+  if (_cueStatus == CueStatus::Pending) _cueStatus = CueStatus::Failed;
+  taskEXIT_CRITICAL();
 
   PlaybackRequest request = {};
   request.kind = PlaybackRequest::Kind::Stop;
@@ -2046,13 +2103,14 @@ bool ChipIntelliAudioClass::isReady() const {
 }
 
 void ChipIntelliAudioClass::setVolume(uint8_t percent) {
-  if (!_begun) {
-    return;
-  }
   if (percent > 100U) {
     percent = 100U;
   }
   _unmutedVolume = percent;
+  if (!_begun) {
+    _volumePending = true;
+    return;
+  }
   audio_play_set_vol_gain(_muted ? 0 : percent);
 }
 
@@ -2075,6 +2133,7 @@ uint8_t ChipIntelliAudioClass::volume() const {
 
 void ChipIntelliAudioClass::setMuted(bool muted) {
   if (!_begun) {
+    _muted = muted;
     return;
   }
   if (_muted == muted) {
@@ -2117,8 +2176,7 @@ void ChipIntelliAudioClass::onFinished(FinishedCallback callback,
 }
 
 void ChipIntelliAudioClass::sdkPlaybackFinished0(void *commandHandle) {
-  (void)commandHandle;
-  ChipIntelliAudio.recordSdkPlaybackFinished(0U);
+  ChipIntelliAudio.recordSdkPlaybackFinished(0U, commandHandle);
 }
 
 uint32_t ChipIntelliAudioClass::droppedFinishedCallbacks() const {
@@ -2129,13 +2187,13 @@ uint32_t ChipIntelliAudioClass::droppedFinishedCallbacks() const {
 }
 
 void ChipIntelliAudioClass::sdkPlaybackFinished1(void *commandHandle) {
-  (void)commandHandle;
-  ChipIntelliAudio.recordSdkPlaybackFinished(1U);
+  ChipIntelliAudio.recordSdkPlaybackFinished(1U, commandHandle);
 }
 
 void ChipIntelliAudioClass::recordSdkPlaybackFinished(
-    uint8_t callbackSlot) {
+    uint8_t callbackSlot, void *result) {
   taskENTER_CRITICAL();
+  _completedTicket[callbackSlot] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(result));
   if (_sdkFinished[callbackSlot] != UINT32_MAX) {
     ++_sdkFinished[callbackSlot];
   }

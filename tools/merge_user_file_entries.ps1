@@ -9,7 +9,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$Output,
 
-    [string]$AdditionalEntriesDirectory
+    [string]$AdditionalEntriesDirectory,
+    [switch]$ProtectCommands
 )
 
 $ErrorActionPreference = 'Stop'
@@ -152,6 +153,9 @@ foreach ($directory in $entriesPaths) {
             throw "User-file entry ID must be between 0 and 65535: $($file.Name)"
         }
         $id = [int]$parsedId
+        if ($ProtectCommands -and $id -eq 60000) {
+            throw "Cannot replace generated ASR command table [60000] with $($file.FullName)"
+        }
         $idKey = [string]$id
         if ($directoryIds.ContainsKey($idKey)) {
             throw "Duplicate user-file overlay ID $id in '$($directoryIds[$idKey])' and '$($file.Name)'."

@@ -9,7 +9,7 @@ on:
       release_tag:
         description: Existing release tag to update
         required: true
-        default: v1.0.19
+        default: v1.2.2
 
 permissions:
   contents: write
@@ -27,8 +27,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       CITOOL_CLI_REPOSITORY: coloz/arduino-ci130x
-      CITOOL_CLI_RELEASE_TAG: citool-cli-v1.2.2
-      CITOOL_CLI_VERSION: 1.2.2
+      CITOOL_CLI_RELEASE_TAG: citool-cli-v1.4.2
+      CITOOL_CLI_VERSION: 1.4.2
       NUCLEI_GCC_RELEASE_TAG: v1.0.10
       NUCLEI_GCC_VERSION: 9.2.0
       NUCLEI_GCC_WINDOWS_SHA256: f5e11a1fb9fe806ed68cf0c5e3db9356d61314137f1ef3bc430a447fc832ba4b
@@ -75,6 +75,8 @@ jobs:
           python3 -B tools/tests/test_user_file_overlays.py
           python3 -B tools/tests/test_asr_only_voice.py
           python3 -B tools/tests/test_capacity_diagnostics.py
+          python3 -B tools/tests/test_voice_guidance.py
+          python3 -B tools/tests/test_voice_learning.py
           mkdir -p "$RUNNER_TEMP/ci13xx-tests"
           g++ -std=c++14 -Wall -Wextra -Werror -pedantic \
             -Ilibraries/EEPROM/tests/fakes -Itools/sdk/include \
@@ -253,6 +255,21 @@ jobs:
 
           sha256sum '${{ steps.release.outputs.asset }}' > SHA256SUMS.txt
 
+      - name: Run offline Voice regressions with verified Linux tools
+        shell: bash
+        env:
+          GH_TOKEN: ''
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/ci13xx-tests/voice-tools"
+          mkdir -p "$tools"
+          tar -xzf "dist/riscv-nuclei-elf-gcc-${NUCLEI_GCC_VERSION}-linux-x86_64.tar.gz" -C "$tools"
+          tar -xzf "dist/citool-cli-${CITOOL_CLI_VERSION}-linux-x86_64.tar.gz" -C "$tools"
+          cli="$tools/citool-cli/citool-cli"
+          test "$("$cli" --version)" = "citool-cli ${CITOOL_CLI_VERSION}"
+          python3 -B tools/tests/test_voice_recognition.py --toolchain "$tools/riscv-gcc"
+          python3 -B tools/test_voice.py --toolchain "$tools/riscv-gcc" --citool "$cli"
+
       - name: Generate Boards Manager index
         shell: bash
         env:
@@ -329,20 +346,21 @@ jobs:
           cat > release-notes.md <<'EOF'
           ## 主要更新
 
-          - 区分运行 SRAM 溢出、双核用户代码镜像超限和 Flash 资源分区放不下。保留原生错误，同时输出可供 Blockly 识别的原因。
-          - 双核用户代码在生成语音资源前核对实际镜像长度，不必等到固件合成后才发现超限。
-          - 继续复用 `v1.0.10` 发布的 Nuclei GCC 9.2.0 三平台工具包和 `citool-cli-v1.2.2` 工具包；本 release 不重复上传编译器或 CLI 资产。
+          - 新增 ChipIntelliVoice，支持直接声明唤醒词、同义命令、固定提示音、动态数值和本地 MP3。
+          - 支持离线学习、替换和删除命令词及唤醒词，自动选择 CWSL 算法并保留学习命令编号。
+          - 识别和播报独立缓存。旧 Blockly 资源宏仍可使用。
+          - 使用 Nuclei GCC 9.2.0 和配套的 `citool-cli-v1.4.2`。
 
           ## 验证
 
-          - Windows Arduino CLI 验证 CI1302、CI1303、CI1306 默认配置正常编译，三个型号的三类容量错误均可区分。CI1306 另以 aily-builder 验证真实输出。
+          - 发布前使用配套的 Linux 工具包离线检查 Voice 调用扫描、资源清单、链接和命令绑定，主机模拟测试覆盖自学习、引导音和识别分发。
           - 发布工作流重新执行 GPIO、资源准备、资源合并、EEPROM 和串口接收回归，并校验平台归档结构及运行时脚本。
           - 发布工作流校验共享工具包的结构与 SHA-256，并按实际平台归档生成 Boards Manager 索引和校验文件。
 
           ## 使用提示
 
-          - SRAM 报错应检查代码和运行数据；Flash 分区报错应检查资源。不能用物理 Flash 大小代替用户镜像上限。
-          - 本平台仍为开发预览版；本次验证不替代实体板回归。
+          - SRAM 报错应检查代码和运行数据，Flash 分区报错应检查资源。用户镜像有独立的容量上限。
+          - 离线回归的覆盖范围不包含在线模型生成和实板录放音。
           EOF
 
           release_assets=(

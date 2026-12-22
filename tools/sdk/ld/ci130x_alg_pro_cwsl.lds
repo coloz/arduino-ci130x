@@ -172,6 +172,7 @@ SECTIONS
         KEEP (*(.dtors))
     } >SRAM AT>SRAM
 
+    INCLUDE voice.lds
     .ro_data :
     {
         *(.rdata)

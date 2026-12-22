@@ -24,6 +24,9 @@
 
 #include "ci_nlp.h"
 #include "ci_log.h"
+#if USE_CWSL
+#include "chipintelli_cwsl_bridge.h"
+#endif
 int nlp_cmd_cnt_default()
 {
     return NLP_CMD_CNT_DEFAULT;
@@ -78,10 +81,10 @@ int asr_result_callback(callback_asr_result_type_t *asr)
     {
         unwakeup_flag = 1;
     }
-    int cwsl_flag ;
+    int cwsl_flag = -1;
     int exit_flag = deal_cwsl_cmd(asr->cmd_word,&asr->cmd_handle,&asr->confidence,unwakeup_flag,&cwsl_flag);
     asr->cwsl_flag = cwsl_flag;
-    if(exit_flag)
+    if (exit_flag || (cwsl_flag != 0 && cwsl_flag != 1) || asr->cmd_handle == NULL)
     {
         return 1;
     }
@@ -117,6 +120,15 @@ int asr_result_callback(callback_asr_result_type_t *asr)
             }
         #endif
     #endif
+        #if USE_CWSL
+        /* deal_cwsl_cmd replaces the handle for learned results. Check the
+         * resolved binding before any side effects or system queue delivery.
+         * Fixed ASR results for the same ID must keep working. */
+        if (cwsl_flag && !ci_arduino_cwsl_accept_recognition(asr->cmd_handle, 0))
+        {
+            return 1;
+        }
+        #endif
         #if USE_PWK
         //mprintf("--asr->voice_start_frame = %d\r\n", asr->voice_start_frame);
         //mprintf("--asr->vocie_valid_frame_len = %d\r\n", asr->vocie_valid_frame_len);
