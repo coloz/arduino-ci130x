@@ -21,13 +21,17 @@ def stub_headers(work, names):
         (work / (name + ".h")).touch()
 
 
-def sd(work):
+def sd(work, init=False):
     src = ROOT / "libraries/SD/src"
     harness = TESTS / "sd_integrity"
     (work / "Print.h").write_text('#include <Arduino.h>\n', encoding="ascii")
+    # The FAT tests replace Sd2Card. Exercise the real driver separately with
+    # only SPI and GPIO simulated, including its failed-mount cleanup path.
+    driver = (["-I", harness / "init", harness / "init/test.cpp", src / "utility/Sd2Card.cpp"]
+              if init else [harness / "test.cpp"])
     # Skip the unrelated MCU free-RAM helper that casts pointers to int.
     return ["-DARDUINO_ARCH_CI13XX", "-DSdFatUtil_h",
-            "-I", harness, "-I", src, harness / "test.cpp", src / "File.cpp",
+            *driver, "-I", harness, "-I", src, src / "File.cpp",
             src / "SD.cpp", src / "utility/SdFile.cpp", src / "utility/SdVolume.cpp"]
 
 
@@ -54,7 +58,8 @@ def wire(work):
 
 
 def main():
-    suites = {"sd": sd, "serial": serial, "wire": wire}
+    suites = {"sd": sd, "sd-init": lambda work: sd(work, init=True),
+              "serial": serial, "wire": wire}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--riscv-bin", type=Path, help="Nuclei GCC bin directory")
     parser.add_argument("--suite", choices=suites, help="run one suite (default: all)")

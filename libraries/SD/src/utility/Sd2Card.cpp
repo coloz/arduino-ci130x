@@ -296,7 +296,7 @@ uint8_t Sd2Card::eraseSingleBlockEnable(void) {
    can be determined by calling errorCode() and errorData().
 */
 uint8_t Sd2Card::init(uint8_t sckRateID, uint8_t chipSelectPin) {
-  errorCode_ = inBlock_ = partialBlockRead_ = type_ = 0;
+  errorCode_ = status_ = inBlock_ = partialBlockRead_ = type_ = 0;
   chipSelectPin_ = chipSelectPin;
   // 16-bit init start time allows over a minute
   unsigned int t0 = millis();
@@ -420,8 +420,9 @@ void Sd2Card::end(void) {
 #endif
   pinMode(chipSelectPin_, INPUT);
   PeripheralManager.releasePin(PeripheralOwner::GPIO, chipSelectPin_);
-  block_ = offset_ = status_ = 0;
-  errorCode_ = inBlock_ = partialBlockRead_ = type_ = 0;
+  // SD.begin() calls end() on failure. Keep diagnostics until the next init().
+  block_ = offset_ = 0;
+  inBlock_ = partialBlockRead_ = type_ = 0;
 }
 //------------------------------------------------------------------------------
 /**

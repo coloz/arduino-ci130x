@@ -2,9 +2,9 @@
 
 This library provides two timing APIs for CI1302, CI1303 and CI1306:
 
-- `ChipIntelliTimer` drives TIMER0, TIMER1 or TIMER2. Its ISR clears the timer
-  and posts the user callback to the Arduino event dispatcher. TIMER3 is
-  reserved by the official BLE stack in the current Arduino profile.
+- `ChipIntelliTimer` drives TIMER0 through TIMER3. Its ISR clears the timer
+  and posts the user callback to the Arduino event dispatcher. Profiles
+  with `USE_BLE` enabled reserve TIMER3 for the BLE stack.
 - `Ticker` (also available as `ChipIntelliTicker`) uses a FreeRTOS software
   timer. Its timer-service hook only posts to the same dispatcher and does not
   consume a hardware timer.
@@ -27,9 +27,9 @@ void setup() {
 ```
 
 `begin(periodMicros, callback, repeat)` automatically selects a free timer from
-TIMER0 through TIMER2. Use `begin(timerNumber, periodMicros, callback, repeat)`
-to request one of those timers explicitly. Although TIMER3 is a valid hardware
-timer number, the fixed `USE_BLE` profile uses it as the RF time base, so an
+TIMER0 through TIMER3. Use `begin(timerNumber, periodMicros, callback, repeat)`
+to request one of those timers explicitly. With BLE enabled, the SDK
+uses TIMER3 as the RF time base, so an
 explicit TIMER3 request returns `false` with `Error::ResourceBusy`. Other calls
 return `false` if the period is invalid or the resource is already owned by
 infrared or another timer object. Callback-with-argument overloads are also
@@ -48,8 +48,9 @@ timer's own `begin()`, `end()`, `start()`, `stop()`, `restart()` and
 Concurrent task control of the same object is rejected with `Error::Busy`.
 If the fixed dispatcher is full, `lastError()` reports `Error::QueueFull` and
 the global `chipintelli_arduino_event_dropped()` counter is incremented.
-TIMER0 through TIMER2 are separate from both the BLE TIMER3 time base and the
-machine timer used for the FreeRTOS scheduler and Arduino `millis()`.
+The machine timer used for the FreeRTOS scheduler and Arduino `millis()` is
+separate. Channels 0 and 1 share a hardware reset line, as do 2 and 3.
+The library configures only the selected channel so its partner keeps counting.
 
 The library calculates the hardware divider from the runtime APB clock and
 uses the smallest divider that fits the requested interval in the 32-bit

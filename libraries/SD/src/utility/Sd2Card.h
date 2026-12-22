@@ -170,6 +170,7 @@ uint8_t const SD_CARD_TYPE_SD1 = 1;
 uint8_t const SD_CARD_TYPE_SD2 = 2;
 /** High Capacity SD card */
 uint8_t const SD_CARD_TYPE_SDHC = 3;
+namespace SDLib { class SDClass; }
 //------------------------------------------------------------------------------
 /**
    \class Sd2Card
@@ -253,6 +254,7 @@ class Sd2Card {
     uint8_t writeStop(void);
     uint8_t isBusy(void);
   private:
+    friend class SDLib::SDClass;
     uint32_t block_;
     uint8_t chipSelectPin_;
     uint8_t errorCode_;

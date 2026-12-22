@@ -381,6 +381,9 @@ namespace SDLib {
     // Route the SPI bus before Sd2Card starts the protocol. Sd2Card::init()
     // keeps an already configured bus instead of restoring variant defaults.
     if (!SPI.begin(sckPin, misoPin, mosiPin, csPin)) {
+      // This route can fail before card.init() resets the previous diagnostics.
+      card.status_ = 0;
+      card.error(SD_CARD_ERROR_SPI_INIT);
       return false;
     }
 

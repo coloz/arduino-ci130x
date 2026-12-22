@@ -34,8 +34,8 @@ class ChipIntelliTimer {
   bool begin(uint32_t periodMicros, CallbackWithArg callback, void *argument,
              bool repeat = true);
 
-  // Claims and starts a hardware timer by number. TIMER3 is reserved by the
-  // official BLE stack in the current profile and returns ResourceBusy.
+  // Claims and starts a hardware timer by number. With USE_BLE enabled,
+  // TIMER3 is reserved for the BLE stack and returns ResourceBusy.
   bool begin(uint8_t timerNumber, uint32_t periodMicros, Callback callback,
              bool repeat = true);
   bool begin(uint8_t timerNumber, uint32_t periodMicros,

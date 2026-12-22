@@ -239,8 +239,10 @@ bool ChipIntelliTimer::configure(uint32_t periodMicros) {
 
   const timer_base_t base = kTimerBases[_timerNumber];
   scu_set_device_gate(kTimerGates[_timerNumber], ENABLE);
-  scu_set_device_reset(kTimerGates[_timerNumber]);
-  scu_set_device_reset_release(kTimerGates[_timerNumber]);
+  // The SCU reset lines are shared by TIMER0/1 and TIMER2/3. Resetting
+  // this channel would silently stop its peer, including an IR or BLE timer.
+  // Reprogram only our channel and leave it paused until start().
+  timer_stop(base);
 
   timer_init_t init = {};
   init.mode = _repeat ? timer_count_mode_auto : timer_count_mode_single;
@@ -248,7 +250,7 @@ bool ChipIntelliTimer::configure(uint32_t periodMicros) {
   init.width = timer_iqr_width_f;
   init.count = count;
   timer_init(base, init);
-  timer_clear_irq(base);
+  timer_stop(base);  // timer_init rewrites CFG1, including the pause bit.
   _periodMicros = periodMicros;
   return true;
 }
