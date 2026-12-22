@@ -1,5 +1,7 @@
-# Generated Boards Manager release archives are published as GitHub Release assets.
-package/dist*/
+# Local release staging and downloaded toolchains. Keep the public index.
+/dist/
+/package/dist*/
+/package/toolchains/*.tar.gz
 
 # The full reference firmware is only an extraction source. Runtime compose
 # embeds the validated 8 KiB Bootloader and does not ship this template.
@@ -7,6 +9,10 @@ recursos/Firmware_V2.0.0.bin
 
 # Optional source-tree toolchain override contains machine-specific paths.
 platform.local.txt
+boards.local.txt
+.env
+.env.local
+.env.*.local
 
 # Local editor and OS metadata.
 .vscode/
@@ -16,5 +22,49 @@ Thumbs.db
 todo.md
 test.md
 
-# Local compile outputs and isolated wireless validation sketchbook.
+# Local design drafts and superseded reviews. Keep current validation docs.
+/docs/aily-coder-speech-resources.md
+/docs/voice-1.2.1-review.md
+/docs/ci13xx-v3.2.15-review.md
+
+# Local builds, test runs and Arduino intermediate files.
 .build/
+/build/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+*.log
+*.o
+*.o.d
+*.elf
+*.map
+*.user_code.bin
+*.ino.bin
+*.user_code.ci13xx/
+ci_voice_algorithm
+ci_voice_profile.h
+ci_voice_link.lds
+.ninja_deps
+.ninja_log
+
+# Sketch prebuild receipts and transient files. Commit voice-ids.json itself.
+.chipintelli-package-resources.json
+.chipintelli-ir-database.json
+.chipintelli-ir-*.tmp
+**/recursos/cwsl/voice-ids.lock
+**/recursos/cwsl/voice-ids.tmp-*
+
+# Only these examples use copies of the platform's default partitions.
+# Other examples ship their own models, prompts and IR user_file_entries.
+/libraries/ChipIntelliAudio/examples/VariableNumber/recursos/*.bin
+/libraries/ChipIntelliAudio/examples/VariableNumber/recursos/cwsl/*.bin
+/libraries/ChipIntelliCWSL/examples/SerialLearning/recursos/*.bin
+/libraries/ChipIntelliCWSL/examples/SerialLearning/recursos/cwsl/*.bin
+/libraries/SD/examples/ReadWrite/recursos/*.bin
+/libraries/SD/examples/ReadWrite/recursos/cwsl/*.bin
+/libraries/ChipIntelliVoice/examples/*/recursos/*.bin
+/libraries/ChipIntelliVoice/examples/*/recursos/cwsl/*.bin
+/tools/tests/easyvoice_1306_dev/*/recursos/*.bin
+/tools/tests/easyvoice_1306_dev/*/recursos/cwsl/*.bin

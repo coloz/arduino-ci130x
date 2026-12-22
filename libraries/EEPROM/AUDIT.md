@@ -6,7 +6,7 @@
 
 ## 对照依据
 
-- 本机独立官方目录：`D:/Git/chipintelli_arduino/CI130X_SDK_ALG_V2.7.14`。
+- 对照使用独立的官方 SDK 目录 `CI130X_SDK_ALG_V2.7.14`。
 - 仓库对应实现：[ci_nvdata_manage.c](../../tools/sdk/src/components/ci_nvdm/ci_nvdata_manage.c)、[ci_nvdata_port.c](../../tools/sdk/src/components/ci_nvdm/ci_nvdata_port.c)、[ci_flash_data_info.c](../../tools/sdk/src/components/flash_control/flash_control_src/ci_flash_data_info.c)。逐行对照确认下表中的短读校验、记录长度及状态写入返回值行为也存在于独立官方版本。
 - `tools/sdk/UPSTREAM-SDK-README.md` 与该目录 README 的 SHA-256 相同：`1820DE4E755C71A00E7AC638707CF9EA2FE47692A8C2519A9076B4EC6FCB720F`。版本标识来自 SDK 目录名；该 README 本身没有版本号。
 - 官方 [NVDM 使用说明](https://document.chipintelli.com/en/软件开发/SDK/CI130X芯片SDK/CI-SDK-Offline/CI130X_SDK_ASR_Offline_V2.2.0/API参考/存储API/nvdata/)用于交叉核对初始化、返回值检查和失败重试用法。在线页面对应不同 SDK 版本，具体判断以项目实际使用的源码为准。
