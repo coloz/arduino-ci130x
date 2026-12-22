@@ -78,7 +78,7 @@ the release index from the actual platform archive size and SHA-256.
 
 `python -B tools/tests/test_prepare_ir_database.py` passed all 48 tests on
 Windows with Python 3.12 and Windows PowerShell. Both implementations were
-exercised with the same fixture contract, including extensionless Aily source
+exercised with the same fixture contract, including extensionless aily source
 paths, persistent and temporary resource synchronization, literal macro
 parsing, disabled-mode no-op behavior, managed-file cleanup and recovery,
 user-file preservation, reserved-ID/hash conflicts and CI1302 rejection.

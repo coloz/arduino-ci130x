@@ -52,7 +52,7 @@ void setup() {
     return;
   }
   ready = true;
-  Serial.println("Say \"小智小智\", then \"打开空调\" within 10 seconds.");
+  Serial.println("Say \"你好艾利\", then \"打开空调\" within 10 seconds.");
 }
 
 void loop() {

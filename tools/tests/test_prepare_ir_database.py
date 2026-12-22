@@ -73,7 +73,7 @@ class PrepareDatabaseContract:
                 for path in self.root.rglob("*") if path.is_file()}
 
     def make_aily(self):
-        project = self.root / "Aily project [2]"
+        project = self.root / "ailyProject [2]"
         project.mkdir()
         (project / "package.json").write_text(json.dumps({
             "name": "ir-fixture", "board": "CI1306",

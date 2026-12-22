@@ -9,7 +9,7 @@ void setup() {
 #if defined(ARDUINO_EASYVOICE_1306_DEV)
   Voice.setPlaybackVolume(100);
 #endif
-  Voice.setWakeWord("你好小智");
+  Voice.setWakeWord("你好艾利");
   Voice.onWakeup([] {
     Serial.println("WAKE");
     Voice.cancelEraseConfirmation();

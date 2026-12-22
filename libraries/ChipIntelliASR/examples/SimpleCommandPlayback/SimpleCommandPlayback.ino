@@ -51,7 +51,7 @@ void setup() {
   }
 
   ready = true;
-  Serial.println("Say \"小智小智\", then \"打开空调\".");
+  Serial.println("Say \"你好艾利\", then \"打开空调\".");
 }
 
 void loop() {

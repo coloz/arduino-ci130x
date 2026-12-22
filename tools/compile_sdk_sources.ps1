@@ -88,7 +88,7 @@ function Start-CompilerBatch {
 $platformRoot = (Resolve-Path -LiteralPath $PlatformPath).Path.TrimEnd('\')
 $buildRoot = [IO.Path]::GetFullPath($BuildPath).TrimEnd('\')
 if ($ProjectPath) {
-    # Aily can launch separate prebuild hooks in parallel. Select the profile,
+    # aily can launch separate prebuild hooks in parallel. Select the profile,
     # stage its resources and compile this SDK in the same hook.
     $selected = & $CitoolCli voice-profile --project $ProjectPath --build $buildRoot --algorithm $Algorithm
     if ($LASTEXITCODE -ne 0 -or $selected -notin @('aec','null','cwsl','cwsl_aec')) {

@@ -13,7 +13,7 @@
 
 ## 语音指令
 
-先说 **“小智小智”**，听到“我在，请说”后说下列指令。每次识别续期 15 秒，超时后重新唤醒。
+先说 **“你好艾利”**，听到“我在，请说”后说下列指令。每次识别续期 15 秒，超时后重新唤醒。
 
 | 命令 ID | 指令 | 操作 |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ arduino-cli upload --fqbn chipintelli:ci13xx:easyvoice_1306_dev --port COM30 --i
 请保留 `recursos` 下四个语音资源文件。编译时，构建钩子从平台的 `AirConditioner` 示例复制并校验官方数据库，
 生成 `recursos/user_file_entries/[50000]ir_data_2024_08_16.bin`。这个副本无需提交。
 新工程保留主 `.ino` 中的顶层宏即可。将宏设为 `0` 或移除定义后，构建钩子只清理自动创建且未修改的数据库。
-aily Blockly 工程在本轮 `.temp/sketch/recursos/user_file_entries` 准备数据库。
+aily blockly 工程在本轮 `.temp/sketch/recursos/user_file_entries` 准备数据库。
 宏格式及文件托管规则见库 README。
 ASR/DNN 来自仓库 `ChipIntelliASR/examples/SimpleCommandPlayback` 的 CI1306 资源，命令 ID 与上表逐项对应。
 TTS 保留其中的启动、唤醒、定时反馈和蜂鸣音。

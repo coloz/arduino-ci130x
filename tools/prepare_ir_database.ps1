@@ -111,7 +111,7 @@ function Test-IRManagedManifest {
 function Test-LegacyBlocklyCopy {
     param([string]$Project, [string]$Target)
     # Archives can omit the managed receipt. Only exclude a staged copy
-    # with an intact counterpart in the original Blockly project.
+    # with an intact counterpart in the original aily blockly project.
     if (-not (Test-Path -LiteralPath $Target -PathType Leaf)) { return $false }
     $package = Join-Path $Project 'package.json'
     $abi = Join-Path $Project 'project.abi'
@@ -185,7 +185,7 @@ try {
     if ($enabled -and -not (Test-OfficialIRDatabase -Path $database)) {
         throw "Official IR database is missing or fails the 70716-byte/SHA-256 check: $database"
     }
-    # The packager consumes sketch-local resources. For Blockly this is the
+    # The packager consumes sketch-local resources. For aily blockly this is the
     # staged .temp/sketch tree; the original project remains a build input.
     $entries = Join-Path $sketch 'recursos/user_file_entries'
     $target = Join-Path $entries $databaseName

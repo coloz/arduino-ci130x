@@ -10,7 +10,7 @@ extern "C" {
 }
 
 // Command/voice IDs match the bundled SimpleCommandPlayback ASR resources.
-// Wake word: 小智小智. No online generation or login is needed.
+// Wake word: 你好艾利. No online generation or login is needed.
 constexpr uint16_t kStartupVoice = 15;
 constexpr uint16_t kWakeVoice = 1;
 constexpr uint16_t kSuccessVoice = 0;

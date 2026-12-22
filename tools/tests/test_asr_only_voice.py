@@ -25,7 +25,7 @@ sys.path.pop(0)
 
 FULL = (RESOURCES / 'voice.bin').read_bytes()
 COMPACT = (RESOURCES / 'voice_asr_only.bin').read_bytes()
-SOURCE = '#define WAKEWORD1 1 //智能管家\n#include <ChipIntelliASR.h>\n'
+SOURCE = '#define WAKEWORD1 1 //你好艾利\n#include <ChipIntelliASR.h>\n'
 # Pure recognition already links the queue sender and the ISR variant.
 SYMBOLS = ('1ff535ae T ci_flash_data_info_init\r\n1ff54532 T audio_play_init\r\n'
            '1ff54600 T audio_play_queue_send\r\n1ff54612 T audio_play_event_group_set_bits_isr\r\n'
@@ -40,7 +40,7 @@ def metadata(data):
 
 def scenarios():
     files = {name: metadata(data) for name, data in ASR.items()}
-    request = {'chip_type': 'CI1302', 'commands': [{'id': 1, 'text': '智能管家', 'type': '唤醒词'}]}
+    request = {'chip_type': 'CI1302', 'commands': [{'id': 1, 'text': '你好艾利', 'type': '唤醒词'}]}
     record = dict(schema_version=1, cache_key='a' * 64, cache_hit=False, service_url='https://example.test',
                   source='sketch.ino', completed_at_unix=1797513508, asr_task_id='asr-1',
                   asr_request=request, files=files)

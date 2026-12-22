@@ -47,7 +47,7 @@ def run_command(args, description="Command"):
     """Run a command and check for errors."""
     print(f"Running: {' '.join(args)}", flush=True)
     # Inherit the post-build streams so long-running tools (notably
-    # citool-cli generate) can report progress to Aily Builder in real time.
+    # citool-cli generate) can report progress to aily-builder in real time.
     result = subprocess.run(args)
     if result.returncode != 0:
         raise RuntimeError(f"{description} failed with exit code {result.returncode}")
@@ -73,7 +73,7 @@ def resolve_arduino_source(value):
 
 
 def arduino_asset_root(source_path):
-    """Return the Aily project root or the regular Arduino sketch directory."""
+    """Return the ailyProject root or the regular Arduino sketch directory."""
     source_directory = source_path.parent
     temporary_directory = source_directory.parent
     if (source_directory.name.lower() == 'sketch'

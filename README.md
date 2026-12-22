@@ -6,7 +6,7 @@
 Arduino 的 `setup()` 和 `loop()` 作为低优先级 FreeRTOS 任务接入原 SDK 调度器。
 
 > [!IMPORTANT]
-> **1.1.0** 配套 **citool-cli 1.2.3**。通过[开发板管理器](#开发板管理器安装)安装即可使用 `ChipIntelliVoice`。首次生成识别模型或合成语音前，请在本机登录 Aily 并联网。
+> **1.1.0** 配套 **citool-cli 1.2.3**。通过[开发板管理器](#开发板管理器安装)安装即可使用 `ChipIntelliVoice`。首次生成识别模型或合成语音前，请在本机登录 aily 并联网。
 >
 > easyVoice 1306 dev 已完成真实语音服务、受控说词、自学习和裸板外设[实测](#验证状态)。
 > AEC 播报中打断仍需带参考回采的硬件验证。当前版本不建议直接用于量产。
@@ -40,7 +40,7 @@ Arduino 的 `setup()` 和 `loop()` 作为低优先级 FreeRTOS 任务接入原 S
 
 ### 语音开发
 
-在 aily Coder 或 Arduino 草图中使用 [ChipIntelliVoice](libraries/ChipIntelliVoice/README.md)，编译时会根据 `Voice` 调用生成模型和音频。首次生成识别模型或合成语音需要登录 Aily 并联网。后续编译可离线复用已校验的缓存，烧录后设备离线运行。
+在 aily coder 或 Arduino 草图中使用 [ChipIntelliVoice](libraries/ChipIntelliVoice/README.md)，编译时会根据 `Voice` 调用生成模型和音频。首次生成识别模型或合成语音需要登录 aily 并联网。后续编译可离线复用已校验的缓存，烧录后设备离线运行。
 
 - 从 [VoiceAssistant](libraries/ChipIntelliVoice/examples/VoiceAssistant/VoiceAssistant.ino) 开始。用 `Voice.setWakeWord()` 和 `Voice.onCommand()` 注册唤醒词和命令，在 `setup()` 中检查 `Voice.begin()` 的返回值，在 `loop()` 中持续调用 `Voice.tick()`。
 - 固定提示用 `Voice.say("好的")`，运行时数值用 `Voice.sayNumber(123)` 或 `Voice.sayf("温度%.1f摄氏度", temperature)`。使用 `Voice.playMP3("audio/bell.mp3")` 时，编译工具会从入口文件所在目录查找该文件并打包进固件。
@@ -56,7 +56,7 @@ Arduino package 的对应 profile 补齐。
 任何自定义、修改过或混合的资源集都不会被覆盖，并会给出兼容性警告。
 
 空调红外工程可在主草图顶层声明 `#define CHIPINTELLI_IR_DATABASE 1`，编译前自动准备
-官方数据库。aily Blockly 工程在当前临时草图的 `recursos/user_file_entries/` 中准备数据库。
+官方数据库。aily blockly 工程在当前临时草图的 `recursos/user_file_entries/` 中准备数据库。
 公共条目适用于四种算法配置，CWSL/CWSL+AEC 还会叠加 `recursos/cwsl/user_file_entries/`
 中的专用条目；同 ID 内容不同则停止构建。设为 `0` 或删除宏会清理工具创建且未修改的数据库，
 保留用户资源。Raw/NEC 无需启用；空调数据库要求 CI1303/CI1306。
@@ -71,7 +71,7 @@ Arduino package 的对应 profile 补齐。
 使用 `Voice` 时，后处理从链接结果生成 `*.user_code.ci13xx/speech.json`，分别校验和复用 ASR、TTS 缓存。纯 MP3 工程可本地打包。需要联网生成新资源而登录无效时，构建会停止。
 自动生成 ASR 时，`user_file.bin` 的 `60000` 号条目由命令表占用。请勿用自定义条目覆盖该编号，也不要在同一工程中混用 `Voice` 资源声明与下列旧宏。
 
-旧版 Blockly 和宏工程继续使用原入口。如果主 `.ino` 文件中存在 `WAKEWORD<n>`、`COMMAND<n>`、`VOICE<n>` 或 `VOICEMP3<n>` 宏，post-build
+旧版 aily blockly 和宏工程继续使用原入口。如果主 `.ino` 文件中存在 `WAKEWORD<n>`、`COMMAND<n>`、`VOICE<n>` 或 `VOICEMP3<n>` 宏，post-build
 会先自动运行 `citool-cli generate`，通过默认的 `https://gen.yiyu.pro/ci` 按需生成或复用
 资源：引入 `ChipIntelliASR.h` 后才处理 `WAKEWORD<n>`、`COMMAND<n>` 并请求 ASR；引入
 `ChipIntelliAudio.h` 后才处理 `VOICE<n>`、`VOICEMP3<n>` 并按需请求 TTS，两类宏互不依赖；
@@ -95,6 +95,7 @@ Arduino CLI 可用 `--build-property build.ci_service_url=https://...` 覆盖服
 
 ## 文档
 
+- [从第一句“你好艾利”开始，用 easyVoice 1306 做语音助手](GETTING_STARTED.md)
 - [启英泰伦官方文档](https://document.chipintelli.com/)
 - [CI13XX SDK UART 外设 API](https://document.chipintelli.com/软件开发/SDK/CI13XX芯片SDK/CI-SDK-ALG/CI13XX_SDK_ASR_ALG_V2.6.3/API参考/外设API/uart/)
 - [CI13XX SDK IIC 外设 API](https://document.chipintelli.com/软件开发/SDK/CI13XX芯片SDK/CI-SDK-ALG/CI13XX_SDK_ASR_ALG_V2.6.3/API参考/外设API/iic/)
@@ -148,7 +149,7 @@ https://github.com/coloz/arduino-ci130x/releases/download/v1.1.0/package_chipint
 
 以下是 Windows 下 Arduino CLI 的本地用法。将平台放在 Arduino 草图簿的 `hardware\chipintelli\ci13xx\` 下，确保该目录直接包含 `platform.txt` 和 `boards.txt`。建议使用独立草图簿，避免与同名的已安装平台混用。
 
-在平台根目录打开 PowerShell，将前两行改成实际工具目录。`arduino-cli core list` 应列出 `chipintelli:ci13xx` 版本 `1.1.0`。首次生成模型或提示音前，请在本机登录 Aily。
+在平台根目录打开 PowerShell，将前两行改成实际工具目录。`arduino-cli core list` 应列出 `chipintelli:ci13xx` 版本 `1.1.0`。首次生成模型或提示音前，请在本机登录 aily。
 
 ```powershell
 $citoolDir = 'C:\tools\citool-cli'      # 包含 citool-cli.exe
@@ -160,7 +161,7 @@ arduino-cli compile --fqbn chipintelli:ci13xx:easyvoice_1306_dev `
   libraries\ChipIntelliVoice\examples\VoiceLearning
 ```
 
-这两个工具路径仅对本次编译生效。在 aily Coder 或 Arduino IDE 中也需确认本地构建实际使用同一套平台和工具。云编译需桌面端和构建节点都支持新版语音清单。
+这两个工具路径仅对本次编译生效。在 aily coder 或 Arduino IDE 中也需确认本地构建实际使用同一套平台和工具。云编译需桌面端和构建节点都支持新版语音清单。
 
 ## 快速开始
 
@@ -179,7 +180,7 @@ arduino-cli compile --fqbn chipintelli:ci13xx:easyvoice_1306_dev `
 
 ### 试用语音示例
 
-先说“你好小智”唤醒设备，等回应结束后再说下表中的命令。两个示例在 easyVoice 1306 dev 上都把设备播放音量设为 100。可在 `Voice.begin()` 前用 `Voice.setPlaybackVolume(80)` 调整，范围 0～100。`Voice.setVolume()` 设置的是生成语音时的合成音量，范围 0～20。
+先说“你好艾利”唤醒设备，等回应结束后再说下表中的命令。两个示例在 easyVoice 1306 dev 上都把设备播放音量设为 100。可在 `Voice.begin()` 前用 `Voice.setPlaybackVolume(80)` 调整，范围 0～100。`Voice.setVolume()` 设置的是生成语音时的合成音量，范围 0～20。
 
 | 示例 | 唤醒后说什么 | 预期结果 |
 | --- | --- | --- |

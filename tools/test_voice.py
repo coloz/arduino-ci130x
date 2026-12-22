@@ -81,7 +81,7 @@ void bind() {
   Voice.setSpeaker("思思-知性女声");
   Voice.setSpeed(8);
   Voice.setVolume(12);
-  Voice.setWakeWord("小智小智");
+  Voice.setWakeWord("你好艾利");
   Voice.onCommand({"开灯", "打开灯"}, [] { Voice.say("已打开"); });
   // Voice.say("ignored");
 #if 0
@@ -116,7 +116,7 @@ void speak(double t) {
             run(cli, 'prepare', '--metadata', meta, '--output', plan)
             data = json.loads(plan.read_text(encoding='utf-8'))
             assert data['numbers'] and data['language'] == 0
-            assert data['commands'][0] == {'id': 1, 'type': '唤醒词', 'text': '小智小智'}
+            assert data['commands'][0] == {'id': 1, 'type': '唤醒词', 'text': '你好艾利'}
             assert {c['text'] for c in data['commands'][1:]} == {'开灯', '打开灯'}
             assert sorted(t['text'] for t in data['prompts']) == sorted(['已打开', '温度', '度'])
             assert data['mp3'] == [{'id': 4, 'path': 'ding.mp3'}]
@@ -140,7 +140,7 @@ void speak(double t) {
 extern "C" void _start() {}
 __attribute__((used,section(".ci_voice_anchor"))) const uint16_t anchor=0;
 void setup() {
-  Voice.setWakeWord("小智小智");
+  Voice.setWakeWord("你好艾利");
   Voice.onCommand("打开灯", []{});
 }
 ''', encoding='utf-8')

@@ -1,12 +1,14 @@
 # ChipIntelliVoice
 
-在 aily Coder 或 Arduino 中直接声明唤醒词、命令词和提示音。本版配套 CI13XX 平台 1.1.0 和 citool-cli 1.2.3，请一起升级。建议从 [VoiceAssistant](examples/VoiceAssistant/VoiceAssistant.ino) 开始，使用本地编译。首次生成识别模型或合成语音需要登录 Aily 并联网，烧录后设备离线执行。
+第一次用？跟着 [easyVoice 1306 入门教程](../../GETTING_STARTED.md)试试唤醒、开灯、播报数字和自学习。
+
+在 aily coder 或 Arduino 中直接声明唤醒词、命令词和提示音。本版配套 CI13XX 平台 1.1.0 和 citool-cli 1.2.3，请一起升级。建议从 [VoiceAssistant](examples/VoiceAssistant/VoiceAssistant.ino) 开始，使用本地编译。首次生成识别模型或合成语音需要登录 aily 并联网，烧录后设备离线执行。
 
 ```cpp
 #include <ChipIntelliVoice.h>
 
 void setup() {
-  Voice.setWakeWord("你好小智");
+  Voice.setWakeWord("你好艾利");
   Voice.onWakeup([] { Voice.say("我在"); });
   Voice.onCommand({"查询温度", "现在多少度"}, [] {
     float temperature = 25.6f;
@@ -22,7 +24,7 @@ void loop() {
 
 ## 使用约定
 
-- 用 `Voice.setWakeWord("…")` 声明一个唤醒词，多次调用可声明多个。在 `begin()` 前完成注册。没有唤醒词时按普通命令直接识别。切换语音会话模式需设备 SDK 接受控制请求。
+- 用 `Voice.setWakeWord("你好艾利")` 声明一个唤醒词，多次调用可声明多个。在 `begin()` 前完成注册。没有唤醒词时按普通命令直接识别。切换语音会话模式需设备 SDK 接受控制请求。
 - `onCommand` 可绑定单个词或字符串列表，同一条命令再次绑定会替换旧回调。`onStartup`、`onWakeup`、`onTimeout` 分别对应启动、唤醒和超时。回调为无参数函数或无捕获 lambda，由 `tick()` 派发。
 - `Voice.begin()` 启动音频与识别。初始化和回调注册均返回是否成功。反复调用 `Voice.tick()`，避免长时间阻塞。
 - `Voice.say("开机成功")`、`Voice.playMP3("audio/bell.mp3")` 默认排队。可传第二个参数 `true` 打断当前播放。播放返回值代表是否入队。使用 `Voice.stop()` 停止，`Voice.isPlaying()` 查询状态。
@@ -58,7 +60,7 @@ Voice.sayf("当前电压%.2f伏特", voltage);
 1. 唤醒设备，说“修改开灯口令”，等提示音全部结束后，说一个新短语，例如“天亮啦”。根据提示间隔约两秒重复，直到听到结果。
 2. 学习成功后，说“天亮啦”即可执行“打开灯”绑定的动作。说“恢复开灯口令”只删除这条自定义模板。关灯可单独使用“修改关灯口令”和“恢复关灯口令”。
 3. 说“修改唤醒词”，按引导录入新唤醒词。听到成功后安静等待约三秒，尝试用新词唤醒。
-4. 内置的“你好小智”和固定命令会保留。说“恢复唤醒词”清除当前目标的自定义唤醒模板。
+4. 内置的“你好艾利”和固定命令会保留。说“恢复唤醒词”清除当前目标的自定义唤醒模板。
 5. **清空会影响整台设备，包括其他项目留下的模板。** 只有确需清空时才说“恢复全部口令”。等警告音完整结束，稍停一下，再说“确认全部删除”。十秒确认窗口从警告音成功结束且至少静音 250 毫秒后开始。示例中超时、重新唤醒、执行开关灯或发起其他管理操作均会取消待确认请求。
 
 | 接口 | 行为 |
@@ -116,7 +118,7 @@ Voice.sayf("当前电压%.2f伏特", voltage);
 1. GCC 预处理后，citool-cli 只在临时 C++ 文件中转换调用。链接器将各编译单元的同类同文资源归并。普通工程编号及提示音编号可随词表变化而重排，不要把自动编号写入串口协议或持久化配置。
 2. 检查镜像大小后，后处理在构建目录的 `*.user_code.ci13xx/speech.json` 保存本次资源清单。ASR 和 TTS 分开校验缓存。只改回调逻辑不需要重新生成资源，只改播报时识别模型可复用。
 3. 需要新资源但登录不可用时构建失败。已校验的缓存可离线使用。检查 `generated_resources/citool-service.json` 可看到实际请求和文件信息。请勿把模拟服务的产物用于实板。
-4. 旧 Blockly 宏工程保留原流程。请勿与 `WAKEWORD<n>`、`COMMAND<n>`、`VOICE<n>` 或 `VOICEMP3<n>` 混用。需要手动指定编号或管理多组模板时，可继续使用底层接口。
+4. 旧版 aily blockly 宏工程保留原流程。请勿与 `WAKEWORD<n>`、`COMMAND<n>`、`VOICE<n>` 或 `VOICEMP3<n>` 混用。需要手动指定编号或管理多组模板时，可继续使用底层接口。
 5. 自动生成识别模型时，`user_file.bin` 中的 60000 号条目存放命令表。若提示覆盖冲突，请检查 `recursos/user_file_entries/` 和 `recursos/cwsl/user_file_entries/`，备份并移走旧的 `[60000]…bin` 文件。
 6. 遇到命令表、模型或音频编号不匹配时，对照资源清单、实际请求和目标板型排查。请勿手工拼接来自不同工程的分区。若本地 MP3 报帧错误，检查文件是否完整，必要时重新导出标准 MP3。
 

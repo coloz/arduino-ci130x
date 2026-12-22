@@ -121,7 +121,7 @@ def read_managed_manifest(path):
 def is_legacy_blockly_copy(source, target):
     # Some archives omit dotfiles, including the managed receipt. A hash
     # alone cannot prove ownership. Only exclude a replaceable staged copy
-    # that also has an intact counterpart in the original Blockly project.
+    # that also has an intact counterpart in the original aily blockly project.
     if source.parts[-3:] != ('.temp', 'sketch', 'sketch.ino') or not target.is_file():
         return False
     project = source.parents[2]
@@ -193,7 +193,7 @@ def prepare(source, platform_path, chip):
     if enabled and not valid_database(database):
         raise ValueError(f'Official IR database is missing or fails the 70716-byte/SHA-256 check: {database}')
 
-    # The packager consumes sketch-local resources. For Blockly this is the
+    # The packager consumes sketch-local resources. For aily blockly this is the
     # staged .temp/sketch tree; the original project remains a build input.
     root = source.parent
     entries = root / 'recursos' / 'user_file_entries'

@@ -230,6 +230,7 @@ function Copy-PlatformTree {
         'platform.txt',
         'programmers.txt',
         'README.md',
+        'GETTING_STARTED.md',
         'cores',
         'examples',
         'libraries',
