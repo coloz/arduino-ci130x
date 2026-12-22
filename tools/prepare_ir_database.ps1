@@ -144,8 +144,9 @@ function Test-LegacyBlocklyCopy {
 function Publish-IRDatabase {
     param([string]$Database, [string]$Target, [string]$Manifest)
     $directory = [IO.Path]::GetDirectoryName($Target)
-    $temporary = Join-Path $directory ('.chipintelli-ir-' + [Guid]::NewGuid().ToString('N') + '.tmp')
-    $receipt = Join-Path $directory ('.chipintelli-ir-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    # Keep both staging names shorter than the database for Windows PowerShell's MAX_PATH limit.
+    $temporary = Join-Path $directory ('.ir-' + [IO.Path]::GetRandomFileName() + '.tmp')
+    $receipt = Join-Path $directory ('.meta-' + [IO.Path]::GetRandomFileName() + '.tmp')
     try {
         [IO.File]::Copy($Database, $temporary, $false)
         if (-not (Test-OfficialIRDatabase -Path $temporary)) { throw "Official IR database changed while copying: $Database" }

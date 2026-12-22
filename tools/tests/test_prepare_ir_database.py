@@ -487,6 +487,18 @@ class PythonContract(PrepareDatabaseContract, unittest.TestCase):
 class PowerShellContract(PrepareDatabaseContract, unittest.TestCase):
     implementation = "powershell"
 
+    @unittest.skipUnless(os.name == "nt", "Windows PowerShell path limit")
+    def test_long_sketch_path_keeps_temporary_files_within_max_path(self):
+        # A 239-character destination used to need a 262-character temporary path.
+        padding = 239 - len(str(self.entries(self.root) / DATABASE_NAME)) - 1
+        if padding < 1:
+            self.skipTest("Temporary directory is too long for this fixture")
+        self.source = self.root / ("s" * padding) / "sketch.ino"
+        self.write_source(ENABLED)
+        self.invoke()
+        self.assert_official_database(self.entries())
+        self.assertEqual({f.name for f in self.entries().iterdir()}, {DATABASE_NAME, MANIFEST_NAME})
+
 
 if __name__ == "__main__":
     if hashlib.sha256(DATABASE).hexdigest() != DATABASE_SHA256:
